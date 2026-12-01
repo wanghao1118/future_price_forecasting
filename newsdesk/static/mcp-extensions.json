@@ -1,0 +1,12 @@
+{
+  "mcp": [
+    {
+      "id": "indicator-search",
+      "name": "indicator search",
+      "kind": "audited-indicator-search",
+      "experiment_selectable": false,
+      "description": "统一查询宏观、黄金策略因子与事件日历；按可用截止时间选择存档，由独立 agent 审核后返回。",
+      "gateway_url": "http://localhost:18768/?mcp=indicator-search"
+    }
+  ]
+}

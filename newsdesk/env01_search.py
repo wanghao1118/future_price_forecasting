@@ -30,21 +30,19 @@ UTC_INDICATOR_PROTOCOL = "env01-active-technical-indicator-search-v2-utc-2h"
 CURRENT_UTC_INDICATOR_PROTOCOL = "env01-active-technical-indicator-search-v3-utc-30m"
 RETRIEVAL_TIME_POLICY = CURRENT_RETRIEVAL_POLICY
 SUPPORTED_RETRIEVAL_TIME_POLICIES = SUPPORTED_RETRIEVAL_POLICIES
-MAX_RESPONSE_BYTES = 45000
-MAX_BODY_CHARACTERS = 4000
-MAX_TOTAL_BODY_CHARACTERS = 10000
+MAX_MODEL_INDICATOR_ROWS = 120
 PUBLIC_CASE_FIELDS = frozenset((
     "case_id", "family", "contract_id", "contract_code", "currency", "unit",
     "input_date", "target_date", "current_price", "question", "news_cutoff_exclusive",
     "exchange_timezone", "price_basis", "mode", "current_bar", "series_type",
     "forecast_deadline", "live_deadline_at", "input_ready_at", "time_windows", "retrieval_time_policy",
-    "evaluator_id", "evaluator_injection"))
+    "evaluator_id", "evaluator_injection", "news_scope", "news_asset_filter"))
 SEARCH_TOOL = {
     "name": "search_news",
     "description": (
         "Search only the already crawled local news archive for this forecast. "
         "The archive is mainly Chinese: choose Chinese or English keywords, for example "
-        "原油, OPEC, 库存, 需求, 制裁. Separate multiple keywords with spaces or commas; "
+        "黄金, 原油, 利率, 库存, 需求, 政策. This shared archive supports any research task; asset tags are optional filters. Separate multiple keywords with spaces or commas; "
         "matching is OR-ranked. Every recalled article is checked by time gate agent "
         "against this question's frozen time boundary before release. The host time gate "
         "automatically supplies the cutoff exactly two hours before the forecast trading "
@@ -65,7 +63,7 @@ SEARCH_TOOL["description"] = SEARCH_TOOL["description"].replace("two hours", "30
 LEGACY_SEARCH_TOOL = json.loads(json.dumps(SEARCH_TOOL))
 LEGACY_SEARCH_TOOL["description"] = (
     "Search only the already crawled local news archive for this forecast. Choose Chinese or English "
-    "keywords, for example 原油, OPEC, 库存. Matching is OR-ranked. Every recalled article is checked "
+    "keywords, for example 黄金, 利率, 原油, 库存. Matching is OR-ranked. Every recalled article is checked "
     "by time gate against this question's frozen boundary: legacy date rules or the frozen "
     "information_cutoff_utc. Returned text is stored original content or an explicitly marked excerpt. "
     "No web requests. At most 8 searches and 8 articles per search."
@@ -183,6 +181,10 @@ def _safe_case(case):
     if not all(isinstance(case.get(key), str) and case[key] for key in
                ("case_id", "family", "input_date", "target_date")):
         raise ValueError("invalid_public_case")
+    if case.get('news_scope') not in (None, 'shared_archive'):
+        raise ValueError('invalid_news_scope')
+    if 'news_asset_filter' in case and (not isinstance(case['news_asset_filter'], str) or len(case['news_asset_filter']) > 64):
+        raise ValueError('invalid_news_asset_filter')
     frozen = json.loads(canonical(case))
     audit = LocalTimeGate([], max_articles=0).select(frozen)["audit"]
     if "time_windows" in frozen and not audit.get("time_windows_validated"):
@@ -205,11 +207,13 @@ def load_context(path):
         raise ValueError("absolute_context_required")
     context = json.loads(path.read_text(encoding="utf-8"))
     allowed = {"environment_id", "case", "news_snapshot_path", "news_snapshot_sha256", "indicator_snapshot_path",
-               "indicator_snapshot_sha256"}
+               "indicator_snapshot_sha256", "news_service"}
     if not isinstance(context, dict) or set(context) - allowed or not {"case", "news_snapshot_path", "news_snapshot_sha256"}.issubset(context):
         raise ValueError("invalid_search_context")
     if environment_id(context) not in NEWS_SEARCH_ENVIRONMENTS:
         raise ValueError("news_search_disabled")
+    if context.get("news_service") not in (None, "neodata-local-search"):
+        raise ValueError("unsupported_news_service")
     case = _safe_case(context["case"])
     snapshot_path = Path(context["news_snapshot_path"])
     if not snapshot_path.is_absolute():
@@ -273,7 +277,7 @@ def _publication_sort_key(article):
 class LocalNewsSearch:
     """Bound local search; private audit is a prerequisite for releasing results."""
 
-    def __init__(self, case, articles, audit_dir, max_calls=8):
+    def __init__(self, case, articles, audit_dir, max_calls=8, snapshot_sha256=None):
         self.case = _safe_case(case)
         self.boundary = LocalTimeGate.retrieval_boundary(self.case) if "retrieval_time_policy" in self.case else None
         self.protocol = (CURRENT_UTC_SEARCH_PROTOCOL if self.case.get("retrieval_time_policy") == CURRENT_RETRIEVAL_POLICY else
@@ -281,8 +285,10 @@ class LocalNewsSearch:
         self.tool = news_search_tool(self.case)
         if not isinstance(articles, (list, tuple)) or any(not isinstance(row, dict) for row in articles):
             raise ValueError("invalid_news_snapshot")
-        self.articles = json.loads(canonical(list(articles)))
-        self.snapshot_sha256 = digest(self.articles)
+        # The host supplies an immutable frozen snapshot. Search only reads
+        # rows, so sharing this list avoids a second JSON deep-copy per case.
+        self.articles = (articles if isinstance(articles, list) else list(articles)) if snapshot_sha256 else json.loads(canonical(articles))
+        self.snapshot_sha256 = snapshot_sha256 or digest(self.articles)
         if isinstance(max_calls, bool) or not isinstance(max_calls, int) or not 1 <= max_calls <= 8:
             raise ValueError("invalid_call_limit")
         self.max_calls = max_calls
@@ -318,6 +324,7 @@ class LocalNewsSearch:
 
     def _finish(self, directory, request, raw, gate, response, started_at, successful):
         finished_at = _now()
+        request["news_content_policy"] = "full_stored_body"
         if self.boundary:
             request["retrieval_boundary"] = self.boundary
             gate["retrieval_boundary"] = self.boundary
@@ -387,6 +394,7 @@ class LocalNewsSearch:
                       "executed": True, "checks": [], "network_used": False}
         try:
             candidates, prefilter_checks = [], []
+            prefilter_counts = {}
             cutoff = _utc_timestamp(self.boundary["cutoff_utc"]) if self.boundary else None
             for index, row in enumerate(self.articles):
                 if cutoff is not None:
@@ -395,7 +403,12 @@ class LocalNewsSearch:
                         reason = "publication_after_retrieval_cutoff" if published > cutoff else "allowed"
                     except (ValueError, TypeError):
                         reason = "publication_timestamp_unverified"
-                    prefilter_checks.append({"candidate_index": index, "id": row.get("id"), "reason": reason})
+                    prefilter_counts[reason] = prefilter_counts.get(reason, 0) + 1
+                    # A complete check row for every archived article made
+                    # each tool trace huge. Preserve only a bounded sample;
+                    # the aggregate counts retain the audit meaning.
+                    if len(prefilter_checks) < 128:
+                        prefilter_checks.append({"candidate_index": index, "id": row.get("id"), "reason": reason})
                     if reason != "allowed":
                         continue
                 score = _score(row, terms)
@@ -405,34 +418,42 @@ class LocalNewsSearch:
             candidates.sort(key=lambda item: (item[1], _utc_timestamp(item[2]["published_at"]) if self.boundary else _publication_sort_key(item[2]),
                                                str(item[2].get("id") or ""), -item[0]), reverse=True)
             raw = {"query": keywords, "matching": "casefolded OR; whole terms weight 4, CJK bigrams weight 1",
-                   "terms": terms, "articles": [row for _, _, row in candidates]}
+                   "terms": terms, "matching_count": len(candidates),
+                   # Keep a bounded private sample; approved articles below
+                   # remain the complete model-visible result.
+                   "articles": [row for _, _, row in candidates[:128]]}
             if self.boundary:
-                raw.update(retrieval_boundary=self.boundary, prefilter_checks=prefilter_checks)
+                raw.update(retrieval_boundary=self.boundary,
+                           prefilter_summary={"examined": sum(prefilter_counts.values()),
+                                              "counts": prefilter_counts,
+                                              "sample": prefilter_checks})
             approved = []
+            gate_check_counts = {"candidates": len(candidates), "checked": 0, "approved": 0}
             # A per-candidate gate avoids future/unknown matches displacing safe
             # matches under LocalTimeGate's normal selection cap.
             for index, score, candidate in candidates:
                 checked = LocalTimeGate([candidate], max_articles=1).select(self.case)
-                gate_audit["checks"].append({"candidate_index": index, "score": score, "audit": checked["audit"]})
+                gate_check_counts["checked"] += 1
+                gate_check_counts["approved"] += bool(checked["articles"])
+                if len(gate_audit["checks"]) < 256:
+                    gate_audit["checks"].append({"candidate_index": index, "score": score, "audit": checked["audit"]})
                 if checked["articles"]:
                     approved.append(checked["articles"][0])
             # Even an empty recall passes the question through the gate.
             if not candidates:
                 gate_audit["checks"].append({"audit": LocalTimeGate([], max_articles=0).select(self.case)["audit"]})
+            gate_audit["check_summary"] = gate_check_counts
             boundary_audit = gate_audit["checks"][0]["audit"]
             for key in ("protocol", "cutoff_utc", "time_windows_validated", "time_windows_error"):
                 if key in boundary_audit:
                     gate_audit[key] = boundary_audit[key]
             public = []
-            remaining = MAX_TOTAL_BODY_CHARACTERS
             for row in approved[:limit]:
                 item = dict(row)
                 original_body = str(item.get("body") or "")
-                item["body"] = original_body[:min(MAX_BODY_CHARACTERS, remaining)]
-                remaining -= len(item["body"])
+                item["body"] = original_body
                 item["stored_body_characters"] = len(original_body)
-                item["provided_content_scope"] = "excerpt" if len(item["body"]) < len(original_body) else "stored_body"
-                # Empty excerpts give no news evidence and are not returned.
+                item["provided_content_scope"] = "stored_body"
                 if item["body"]:
                     public.append(item)
             response = {"status": "ok" if public else "no_results", "query": keywords,
@@ -441,18 +462,6 @@ class LocalNewsSearch:
                 response.update(cutoff_utc=self.boundary["cutoff_utc"],
                                 forecast_start_utc=self.boundary["forecast_start_utc"],
                                 retrieval_time_policy=self.boundary["policy"], timezone="UTC")
-            # Metadata is original too; pathological metadata may require fewer
-            # articles. Never cut JSON bytes or mislabel a body as complete.
-            while len(canonical(response).encode("utf-8")) > MAX_RESPONSE_BYTES and response["articles"]:
-                last = response["articles"][-1]
-                excess = len(canonical(response).encode("utf-8")) - MAX_RESPONSE_BYTES
-                if len(last["body"]) > excess + 1:
-                    last["body"] = last["body"][:-(excess + 1)]
-                    last["provided_content_scope"] = "excerpt"
-                else:
-                    response["articles"].pop()
-                response["returned_count"] = len(response["articles"])
-                response["status"] = "ok" if response["articles"] else "no_results"
             return self._finish(directory, {"arguments": request, "started_at": started}, raw,
                                 gate_audit, response, started, True)
         except Exception as exc:
@@ -570,7 +579,7 @@ class LocalIndicatorSearch:
         gated = LocalTimeGate.select_indicator_rows(self.case, self.rows, start_date, end_date)
         checks, approved = gated["checks"], gated["rows"]
         total = len(approved)
-        approved = approved[-limit:]
+        approved = approved[-min(limit, MAX_MODEL_INDICATOR_ROWS):]
         visible = []
         for row in approved:
             if indicator == "candles":
@@ -637,7 +646,7 @@ class LocalIndicatorSearch:
         approved = sorted(gated["rows"], key=lambda row: _utc_timestamp(row["available_at"]))
         total = len(approved)
         visible = []
-        for row in approved[-limit:]:
+        for row in approved[-min(limit, MAX_MODEL_INDICATOR_ROWS):]:
             value = ({key: row.get(key) for key in ("open", "high", "low", "close", "volume")}
                      if indicator == "candles" else row.get(indicator))
             visible.append({"date": row.get("date") or row.get("trading_date"),
@@ -686,7 +695,7 @@ def serve(search, indicator_search=None, input_stream=None, output_stream=None):
                 elif method == "initialize":
                     reply["result"] = {"protocolVersion": params.get("protocolVersion", "2024-11-05"),
                                        "capabilities": {"tools": {"listChanged": False}},
-                                       "serverInfo": {"name": "env01 news search" if search is not None else "env00 indicators", "version": "1.0.0"}}
+                                       "serverInfo": {"name": getattr(search, "server_name", "env01 news search" if search is not None else "env00 indicators"), "version": "1.0.0"}}
                 elif method == "ping":
                     reply["result"] = {}
                 elif method == "tools/list":
@@ -695,18 +704,18 @@ def serve(search, indicator_search=None, input_stream=None, output_stream=None):
                     arguments = params.get("arguments", {})
                     name = params.get("name")
                     if (name == "search_news" and search is not None and (set(params) - {"name", "arguments", "_meta"}
-                            or not isinstance(arguments, dict) or set(arguments) - {"keywords", "limit"}
-                            or "keywords" not in arguments)):
+                            or not isinstance(arguments, dict) or set(arguments) - set(search.tool["inputSchema"]["properties"])
+                            or not set(search.tool["inputSchema"]["required"]).issubset(arguments))):
                         response = search.invalid_call(arguments)
                     elif name == "search_news" and search is not None and isinstance(arguments, dict):
-                        response = search.search(arguments["keywords"], arguments.get("limit", 5))
+                        response = search.search(**arguments)
                     elif name == "search_indicators" and indicator_search is not None:
                         response = indicator_search.call(arguments if not set(params) - {"name", "arguments", "_meta"} else None)
                     else:
                         response = {"status": "unavailable", "rows": [], "returned_count": 0,
                                     "error": {"code": "unauthorized_tool", "message": "该环境未开放此工具。"}}
                     reply["result"] = {"content": [{"type": "text", "text": canonical(response)}],
-                                       "isError": response["status"] == "unavailable"}
+                                       "isError": response["status"] in ("unavailable", "failed")}
                 else:
                     reply["error"] = {"code": -32601, "message": "Method not found"}
         output_stream.write(canonical(reply) + "\n")
@@ -730,7 +739,11 @@ def main(argv=None):
             case, search = _safe_case(context["case"]), None
         else:
             case, articles = load_context(args.context)
-            search = LocalNewsSearch(case, articles, args.audit_dir)
+            if context.get("news_service") == "neodata-local-search":
+                from newsdesk.joint_news_search import JointNewsSearch
+                search = JointNewsSearch(case, articles, args.audit_dir)
+            else:
+                search = LocalNewsSearch(case, articles, args.audit_dir)
         indicators = load_indicator_context(args.context)
         indicator_search = (LocalIndicatorSearch(case, indicators, Path(args.audit_dir).parent / "indicators")
                             if indicators or case.get("retrieval_time_policy") in SUPPORTED_RETRIEVAL_POLICIES else None)

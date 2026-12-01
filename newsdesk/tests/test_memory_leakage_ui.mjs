@@ -6,6 +6,7 @@ export async function testMemoryLeakageUI() {
   const source = fs.readFileSync(new URL('../static/benchmark.js',import.meta.url),'utf8');
   const context = {window:{},document:{querySelectorAll:()=>[]}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   vm.runInContext(source.replace('global.OilResearch =', `global.memoryTest = {
     render(payload,month='',pageNumber=1) {
       memoryDataset=payload;memoryError='';memoryMonth=month;page=pageNumber;

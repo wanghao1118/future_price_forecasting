@@ -5,7 +5,7 @@
   const families = ['WTI','Brent','SC'];
   const names = {WTI:'WTI 主连',Brent:'Brent 主连',SC:'SC 主连'};
   const modeNames = {backtest:'回测',live:'实盘'};
-  const statuses = {waiting_dependency:'等待前置实验完成',queued:'等待预测',running:'预测中',completed:'已完成',partial:'部分完成',failed:'评估失败',interrupted:'已中断',pending:'待预测',succeeded:'成功',success:'已评分',skipped:'已跳过',predicted_pending:'等待结算',awaiting_settlement:'等待结算',waiting_new_completed_bar:'等待当日完整行情',ready:'可生成预测',forecast_closed:'已过提交截止',prediction_locked:'预测已锁定',prediction_generating:'预测生成中',prediction_failed:'本轮预测失败',pending_result:'待结算',settled:'已结算',late_forecast:'预测已逾期'};
+  const statuses = {paused:'已暂停',waiting_dependency:'等待前置实验完成',queued:'等待预测',running:'预测中',completed:'已完成',partial:'部分完成',failed:'评估失败',interrupted:'已中断',pending:'待预测',succeeded:'成功',success:'已评分',skipped:'已跳过',predicted_pending:'等待结算',awaiting_settlement:'等待结算',waiting_new_completed_bar:'等待当日完整行情',ready:'可生成预测',forecast_closed:'已过提交截止',prediction_locked:'预测已锁定',prediction_generating:'预测生成中',prediction_failed:'本轮预测失败',pending_result:'待结算',settled:'已结算',late_forecast:'预测已逾期'};
   const isRunning = run => ['queued','running'].includes(run?.status);
   const isLegacy = run => !!run && !['backtest','live'].includes(run.mode);
   const isNoToolsRun = run => run?.environment_id === 'env02' || String(run?.protocol || '').startsWith('env02-');
@@ -53,12 +53,12 @@
   const direction = value => ({up:'涨',down:'跌',flat:'平',上涨:'涨',下跌:'跌',持平:'平',涨:'涨',跌:'跌',平:'平'})[value] || (value ? esc(value) : '—');
   const directionTone = value => ({up:'overview-up',上涨:'overview-up',涨:'overview-up',down:'overview-down',下跌:'overview-down',跌:'overview-down',flat:'overview-flat',持平:'overview-flat',平:'overview-flat'})[value] || '';
   const date = value => value ? esc(String(value).slice(0,10).replaceAll('-','.')) : '—';
-  const utcMinute = value => {
+  const displayMinute = value => {
     if (!value || typeof value === 'string' && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
     const parsed = new Date(value);
-    return Number.isNaN(parsed.valueOf()) ? null : parsed.toISOString().slice(0,16).replace('T',' ');
+    return window.OilTime.clock(parsed);
   };
-  const stamp = value => value ? esc(utcMinute(value) ? `${utcMinute(value)} UTC+0` : `${value}（时区待核实）`) : '—';
+  const stamp = value => value ? esc(displayMinute(value) ? `${displayMinute(value)} UTC+8` : `${value}（时区待核实）`) : '—';
   const status = value => `<span class="research-status ${esc(value || 'pending')}">${esc(statuses[value] || value || '待预测')}</span>`;
   const metricList = run => Array.isArray(run?.metrics) ? run.metrics : Object.entries(run?.metrics || {}).map(([family,metric]) => ({family,...metric}));
   const getMetric = (run,family) => metricList(run).find(metric => (metric.family || metric.id) === family);
@@ -121,7 +121,7 @@
     return windows?.timezone === 'UTC' ? windows : null;
   }
   function windowRange(window) {
-    const start = utcMinute(window?.start_utc),end = utcMinute(window?.end_utc);
+    const start = displayMinute(window?.start_utc),end = displayMinute(window?.end_utc);
     const label = window?.trading_date ? `交易日 ${window.trading_date} · ` : '';
     if (!start || !end) return `${label}${window?.kind === 'closed' || window?.status === 'closed' ? '休市，无已确认交易时段' : '时段待核实'}`;
     const qualifiers = [];
@@ -130,28 +130,28 @@
     return `${start} — ${end}${qualifiers.length ? `（${qualifiers.join('；')}）` : ''}`;
   }
   function windowSegments(window,label) {
-    const segments = (window?.segments || []).filter(segment => utcMinute(segment.start_utc) && utcMinute(segment.end_utc));
+    const segments = (window?.segments || []).filter(segment => displayMinute(segment.start_utc) && displayMinute(segment.end_utc));
     const link = /^https?:\/\//i.test(window?.source_url || '') ? `<a href="${esc(window.source_url)}" target="_blank" rel="noopener noreferrer">交易所时段</a>` : '';
-    return `<section class="benchmark-time-period"><h4>${label}${window?.trading_date ? ` · 交易日 ${esc(window.trading_date)}` : ''}</h4>${segments.length ? `<ol>${segments.map(segment => `<li>${segment.label ? `<span>${esc(segment.label)}</span>` : ''}<time>${esc(utcMinute(segment.start_utc))} — ${esc(utcMinute(segment.end_utc))}</time></li>`).join('')}</ol>` : `<p>${esc(windowRange(window))}</p>`}${window?.calendar_status === 'unconfirmed' || window?.night_session_status === 'unconfirmed' ? '<p>节假日、夜盘或特殊交易时段待核实。</p>' : ''}${link}</section>`;
+    return `<section class="benchmark-time-period"><h4>${label}${window?.trading_date ? ` · 交易日 ${esc(window.trading_date)}` : ''}</h4>${segments.length ? `<ol>${segments.map(segment => `<li>${segment.label ? `<span>${esc(segment.label)}</span>` : ''}<time>${esc(displayMinute(segment.start_utc))} — ${esc(displayMinute(segment.end_utc))}</time></li>`).join('')}</ol>` : `<p>${esc(windowRange(window))}</p>`}${window?.calendar_status === 'unconfirmed' || window?.night_session_status === 'unconfirmed' ? '<p>节假日、夜盘或特殊交易时段待核实。</p>' : ''}${link}</section>`;
   }
   function timeWindowsMarkup(item,{details = true,legacy = false,summary = false} = {}) {
     const windows = questionWindows(item);
     const known = windows?.known,forecast = windows?.forecast;
-    if (summary) return `<span class="benchmark-time-summary"><span class="benchmark-utc-tag">UTC+0</span><span>已知 ${esc(windowRange(known))}</span><span>预测 ${esc(windowRange(forecast))}</span></span>`;
+    if (summary) return `<span class="benchmark-time-summary"><span class="benchmark-utc-tag">UTC+8</span><span>已知 ${esc(windowRange(known))}</span><span>预测 ${esc(windowRange(forecast))}</span></span>`;
     const annotation = !item?.time_windows && !!item?.display_time_windows;
     const precise = isPreciseRun(item);
     const forecastStart = precise && windows?.status === 'ready' && forecast?.start_utc ? new Date(forecast.start_utc).getTime() : NaN;
     const buffer = retrievalBufferMinutes(item);
     const cutoff = isNoToolsRun(item) ? null : precise ? item?.cutoff_utc || item?.retrieval_boundary?.cutoff_utc || (Number.isFinite(forecastStart) ? new Date(forecastStart - buffer * 60 * 1000).toISOString() : null) : item?.time_windows?.information_cutoff_utc;
-    const compact = `<div class="benchmark-time-windows"><span class="benchmark-utc-tag">UTC+0</span><div><b>已知</b><span>${esc(windowRange(known))}</span></div><div><b>预测</b><span>${esc(windowRange(forecast))}</span></div>${utcMinute(cutoff) ? `<div class="benchmark-news-cutoff"><b>${precise ? `检索截止 · 提前 ${buffer === 120 ? '2 小时' : `${buffer} 分钟`}` : '新闻截止'}</b><span>${esc(utcMinute(cutoff))}</span></div>` : ''}</div>`;
+    const compact = `<div class="benchmark-time-windows"><span class="benchmark-utc-tag">UTC+8</span><div><b>已知</b><span>${esc(windowRange(known))}</span></div><div><b>预测</b><span>${esc(windowRange(forecast))}</span></div>${displayMinute(cutoff) ? `<div class="benchmark-news-cutoff"><b>${precise ? `检索截止 · 提前 ${buffer === 120 ? '2 小时' : `${buffer} 分钟`}` : '新闻截止'}</b><span>${esc(displayMinute(cutoff))}</span></div>` : ''}</div>`;
     if (!details) return compact;
-    return compact + `<details class="benchmark-time-detail" data-case-key="${esc(item?.case_id || 'question')}:time-windows"><summary>查看交易时段明细${annotation || legacy ? ' · 历史展示补注' : ''}</summary><div>${windowSegments(known,'已知行情')}${windowSegments(forecast,'预测目标')}<p class="benchmark-time-basis">${windows ? 'UTC+0 · 交易所常规时段参考，供应商日线的精确聚合边界未经独立核实。' : '该记录未提供可核对的时分区间，不按日期推算。'}${annotation || legacy ? ' 此处为展示补注，原题、模型输入与原有成绩保持历史记录。' : ''}</p></div></details>`;
+    return compact + `<details class="benchmark-time-detail" data-case-key="${esc(item?.case_id || 'question')}:time-windows"><summary>查看交易时段明细${annotation || legacy ? ' · 历史展示补注' : ''}</summary><div>${windowSegments(known,'已知行情')}${windowSegments(forecast,'预测目标')}<p class="benchmark-time-basis">${windows ? 'UTC+8 · 交易所常规时段参考，供应商日线的精确聚合边界未经独立核实。' : '该记录未提供可核对的时分区间，不按日期推算。'}${annotation || legacy ? ' 此处为展示补注，原题、模型输入与原有成绩保持历史记录。' : ''}</p></div></details>`;
   }
   function questionTextMarkup(item) {
-    const text = String(item?.question || '');
+    const text = window.OilTime.text(item?.question || '');
     if (!text) return '';
     const windows = item?.time_windows;
-    const endpoints = [windows?.known?.start_utc,windows?.known?.end_utc,windows?.forecast?.start_utc,windows?.forecast?.end_utc].map(utcMinute);
+    const endpoints = [displayMinute(windows?.known?.start_utc),displayMinute(windows?.known?.end_utc),displayMinute(windows?.forecast?.start_utc),displayMinute(windows?.forecast?.end_utc)];
     const repeated = windows?.timezone === 'UTC' && endpoints.every(value => value && text.includes(value));
     return repeated
       ? `<p class="benchmark-original-question">题目正文已折叠，时间窗口见上方。</p><details class="benchmark-question-detail" data-case-key="${esc(item.case_id || 'question')}:full-question"><summary>查看完整题目</summary><p>${esc(text)}</p></details>`
@@ -183,11 +183,11 @@
     return questions.filter(item => {
       if (family !== 'all' && item.family !== family) return false;
       const windows = questionWindows(item);
-      const searchable = [item.question,item.contract_code,item.contract_id,item.family,names[item.family],
+      const searchable = [window.OilTime.text(item.question),item.contract_code,item.contract_id,item.family,names[item.family],
         item.input_date,item.target_date,item.actual_target_date,item.case_id,
         ...[item.input_date,item.target_date,item.actual_target_date].filter(Boolean).map(value => String(value).replaceAll('-','.')),
         windows?.known?.trading_date,windows?.forecast?.trading_date,
-        windows?.known?.start_utc,windows?.known?.end_utc,windows?.forecast?.start_utc,windows?.forecast?.end_utc].filter(Boolean).join(' ').toLocaleLowerCase();
+        displayMinute(windows?.known?.start_utc),displayMinute(windows?.known?.end_utc),displayMinute(windows?.forecast?.start_utc),displayMinute(windows?.forecast?.end_utc)].filter(Boolean).join(' ').toLocaleLowerCase();
       return terms.every(term => searchable.includes(term));
     });
   }
@@ -289,6 +289,9 @@
   }
 
   function show(next) {
+    // Retired sections are preserved in archive/leaderboard-environment/.
+    // This shared controller remains available for the active Benchmark pages.
+    if (next.section !== 'benchmark') return;
     const normalized = normalizeResearchView(next);
     const changed = !view || normalized.section !== view.section || normalized.subsection !== view.subsection || normalized.mode !== view.mode;
     const filtersChanged = !view || normalized.family !== view.family || normalized.query !== view.query;
@@ -789,7 +792,7 @@
 
   const traceKey = (runId,caseId) => `${runId}:${caseId}`;
   const traceUrl = (runId,caseId) => `/api/evaluations/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/trace`;
-  const jsonText = value => typeof value === 'string' ? value : JSON.stringify(value ?? null,null,2);
+  const jsonText = value => typeof value === 'string' ? window.OilTime.text(value) : JSON.stringify(window.OilTime.record(value ?? null),null,2);
   const tracePre = (value,scrollKey = '') => `<pre${scrollKey ? ` data-trace-scroll-key="${esc(scrollKey)}"` : ''}>${esc(jsonText(value))}</pre>`;
 
   function analysisItems(value) {
@@ -797,9 +800,9 @@
     return Array.isArray(value) ? value : [value];
   }
   function analysisText(value) {
-    if (typeof value === 'string') return value;
+    if (typeof value === 'string') return window.OilTime.text(value);
     if (value && typeof value === 'object') {
-      return value.text || value.summary || value.reason || value.title || JSON.stringify(value);
+      return window.OilTime.text(value.text || value.summary || value.reason || value.title || JSON.stringify(value));
     }
     return String(value ?? '');
   }
@@ -854,7 +857,7 @@
     const validation = Array.isArray(trace.validation_errors) && trace.validation_errors.length ? `<div class="research-inline-error"><strong>交互校验未通过</strong>${trace.validation_errors.map(message => `<p>${esc(message)}</p>`).join('')}</div>` : '';
     const audit = calls.length ? `<details class="research-trace-audit" data-case-key="${esc(key)}:audit"><summary>time gate 宿主审核摘要 · ${number(calls.length)} 次搜索</summary><p class="research-trace-scope">宿主审核记录，单独列示；仅“环境返回给模型的内容”代表模型实际看到的新闻。</p>${calls.map((call,index) => `<article class="research-trace-receipt"><h4>搜索 ${index+1} · ${esc(call.query ?? call.keywords ?? '')}</h4>${call.time_gate && callCount(call.time_gate.checked) !== null ? `<p class="research-trace-scope">time gate 检查 ${number(call.time_gate.checked)} 条 · 放行 ${number(call.time_gate.accepted)} 条 · 拒绝 ${number(call.time_gate.rejected)} 条 · 实际返回 ${number(call.returned_count)} 条</p>` : ''}${tracePre({call_id:call.call_id,query:call.query,status:call.status,returned_count:call.returned_count,time_gate:call.time_gate ?? null,response_sha256:call.response_sha256,receipt_sha256:call.receipt_sha256},`${key}:audit:${call.call_id || index}`)}</article>`).join('')}</details>` : '';
     const indicatorAudit = indicatorCalls.length ? `<details class="research-trace-audit" data-case-key="${esc(key)}:indicator-audit"><summary>time gate 技术指标审核摘要 · ${number(indicatorCalls.length)} 次检索</summary><p class="research-trace-scope">以下摘要对应 search_indicators 的实际回执；完整指标返回内容位于上方“环境返回给模型的内容”事件。</p>${indicatorCalls.map((call,index) => `<article class="research-trace-receipt"><h4>指标检索 ${index+1} · ${esc(call.indicator || '')}</h4><p class="research-trace-scope">${call.start_time ? stamp(call.start_time) : esc(call.start_date || '')} 至 ${call.end_time || call.response?.end_time ? stamp(call.end_time || call.response.end_time) : esc(call.end_date || '')}${call.cutoff_utc || call.time_gate?.cutoff_utc ? ` · 截止 ${stamp(call.cutoff_utc || call.time_gate.cutoff_utc)}` : ''} · 检查 ${number(call.time_gate?.checked)} 条 · 放行 ${number(call.time_gate?.accepted)} 条 · 拒绝 ${number(call.time_gate?.rejected)} 条 · 返回 ${number(call.returned_count)} 条</p>${tracePre({call_id:call.call_id,indicator:call.indicator,start_time:call.start_time,end_time:call.end_time,cutoff_utc:call.cutoff_utc,start_date:call.start_date,end_date:call.end_date,status:call.status,returned_count:call.returned_count,time_gate:call.time_gate ?? null,response_sha256:call.response_sha256,receipt_sha256:call.receipt_sha256},`${key}:indicator-audit:${call.call_id || index}`)}</article>`).join('')}</details>` : '';
-    return `<div class="research-trace-notice"><strong>交互记录与长篇决策文档</strong><p>${noTools ? '保存题目与已知行情、预测日期、模型公开分析文档、最终答案及无工具权限校验记录。' : '保存题目与预测日期、工具调用、实际召回的新闻和技术指标、模型公开分析文档及最终答案。'}平台隐藏的内部思维链无法导出。${summaryNote}</p></div>${publicAnalysisMarkup(trace,key)}${validation}${events.length ? `<div class="research-trace-events">${events.map((event,index) => traceEventMarkup(event,index,key)).join('')}</div>` : '<p class="research-muted">当前没有可读取的公开交互事件。</p>'}${audit}${indicatorAudit}${trace.final_answer ? `<article class="research-trace-final"><h4>四项结构化预测</h4>${tracePre(trace.final_answer,`${key}:final`)}</article>` : '<p class="research-muted">最终四项预测尚未归档。</p>'}<div class="research-trace-actions"><a class="research-link" href="${traceUrl(runId,caseId)}?download=1" download>下载本题交互记录 JSON</a><button type="button" class="research-link" data-load-trace="${esc(caseId)}" data-trace-run="${esc(runId)}">重新读取记录</button></div>`;
+    return `<div class="research-trace-notice"><strong>交互记录与长篇决策文档</strong><p>页面与下载文件的时间均为 UTC+8；来源校验信息仍指向原始记录。</p><p>${noTools ? '保存题目与已知行情、预测日期、模型公开分析文档、最终答案及无工具权限校验记录。' : '保存题目与预测日期、工具调用、实际召回的新闻和技术指标、模型公开分析文档及最终答案。'}平台隐藏的内部思维链无法导出。${summaryNote}</p></div>${publicAnalysisMarkup(trace,key)}${validation}${events.length ? `<div class="research-trace-events">${events.map((event,index) => traceEventMarkup(event,index,key)).join('')}</div>` : '<p class="research-muted">当前没有可读取的公开交互事件。</p>'}${audit}${indicatorAudit}${trace.final_answer ? `<article class="research-trace-final"><h4>四项结构化预测</h4>${tracePre(trace.final_answer,`${key}:final`)}</article>` : '<p class="research-muted">最终四项预测尚未归档。</p>'}<div class="research-trace-actions"><a class="research-link" href="${traceUrl(runId,caseId)}?download=1" download>下载本题交互记录 JSON</a><button type="button" class="research-link" data-load-trace="${esc(caseId)}" data-trace-run="${esc(runId)}">重新读取记录</button></div>`;
   }
 
   function traceMarkup(run,item) {
@@ -882,7 +885,7 @@
       const unit = item.unit || (item.family === 'SC' ? '元 / 桶' : '美元 / 桶');
       const predicted = valuesFor(item,'predicted'),actual = valuesFor(item,'actual');
       const comparison = isLegacy(run) ? `<div class="research-case-values"><div><span>v1 预测收盘价</span><strong>${numeric(item.predicted_price)}</strong></div><div><span>真实收盘价</span><strong>${numeric(item.actual_price)}</strong></div><div><span>绝对误差</span><strong>${numeric(item.absolute_error)}</strong></div><div><span>放行新闻</span><strong>${number(item.news_count)}</strong></div></div>` : fourValuesTable(predicted,actual,item.absolute_errors || item.errors,item.direction_correct,unit);
-      return `<details class="research-case" data-case-key="${esc(item.case_id)}"><summary><span class="research-case-name">${esc(item.family || item.contract_code || item.case_id)}${isLegacy(run) ? ' · v1 收盘价' : ' 主连'}<small>目标交易日 ${date(item.actual_target_date || actual.target_date || item.target_date)}</small>${timeWindowsMarkup({...item,environment_id:run.environment_id},{summary:true})}</span>${status(item.status)}<span class="research-case-error">${isLegacy(run) ? `AE ${numeric(item.absolute_error)}` : item.direction_correct === true ? '方向正确' : item.direction_correct === false ? '方向错误' : '未结算'}</span></summary><div class="research-case-content">${timeWindowsMarkup({...item,environment_id:run.environment_id},{legacy:isLegacy(run)})}${questionTextMarkup(item)}${comparison}${!isLegacy(run) ? `<p class="research-muted">${isNoToolsRun(run) ? '无搜索与工具调用' : `${isSearchRun(run) ? '搜索返回去重新闻' : '放行新闻'} ${number(item.news_count)} 条`} · ${esc(unit)}${item.locked_at || item.submitted_at ? ` · 预测锁定于 ${stamp(item.locked_at || item.submitted_at)}` : ''}</p>` : ''}${traceMarkup(run,item)}${item.raw_output !== undefined ? `<details class="research-raw-output" data-case-key="${esc(item.case_id)}:raw"><summary>原始模型输出</summary><pre>${esc(typeof item.raw_output === 'string' ? item.raw_output : JSON.stringify(item.raw_output,null,2))}</pre></details>` : ''}${item.error ? `<p class="research-error-text">${esc(typeof item.error === 'string' ? item.error : item.error.message || '模型输出未通过校验')}</p>` : ''}</div></details>`;
+      return `<details class="research-case" data-case-key="${esc(item.case_id)}"><summary><span class="research-case-name">${esc(item.family || item.contract_code || item.case_id)}${isLegacy(run) ? ' · v1 收盘价' : ' 主连'}<small>目标交易日 ${date(item.actual_target_date || actual.target_date || item.target_date)}</small>${timeWindowsMarkup({...item,environment_id:run.environment_id},{summary:true})}</span>${status(item.status)}<span class="research-case-error">${isLegacy(run) ? `AE ${numeric(item.absolute_error)}` : item.direction_correct === true ? '方向正确' : item.direction_correct === false ? '方向错误' : '未结算'}</span></summary><div class="research-case-content">${timeWindowsMarkup({...item,environment_id:run.environment_id},{legacy:isLegacy(run)})}${questionTextMarkup(item)}${comparison}${!isLegacy(run) ? `<p class="research-muted">${isNoToolsRun(run) ? '无搜索与工具调用' : `${isSearchRun(run) ? '搜索返回去重新闻' : '放行新闻'} ${number(item.news_count)} 条`} · ${esc(unit)}${item.locked_at || item.submitted_at ? ` · 预测锁定于 ${stamp(item.locked_at || item.submitted_at)}` : ''}</p>` : ''}${traceMarkup(run,item)}${item.raw_output !== undefined ? `<details class="research-raw-output" data-case-key="${esc(item.case_id)}:raw"><summary>原始模型输出</summary><pre>${esc(window.OilTime.text(typeof item.raw_output === 'string' ? item.raw_output : JSON.stringify(item.raw_output,null,2)))}</pre></details>` : ''}${item.error ? `<p class="research-error-text">${esc(typeof item.error === 'string' ? item.error : item.error.message || '模型输出未通过校验')}</p>` : ''}</div></details>`;
     }).join('')}</div>`;
     return panel(isLegacy(run) ? '旧版逐题记录 · v1' : '逐题预测与结算',`运行 ${esc(shortId(run.run_id))} · ${isLegacy(run) ? '原收盘价结果保留，不混入新版四项评分。' : '方向按收盘结算，涨跌幅误差以百分点计。'}`,body);
   }
@@ -1050,15 +1053,15 @@
 
   function technicalEnvironment() {
     const identity = `<section class="research-identity"><div class="environment-mark" aria-hidden="true">00</div><div><div class="research-kicker">EVALUATION ENVIRONMENT</div><h2>env00</h2><p>主连日频 · 仅技术指标 · 四项预测</p></div><div class="research-tag-group"><span class="research-tag">2 agents</span><span class="research-tag">禁止新闻搜索</span></div></section>`;
-    const agents = `<div class="research-agent-grid"><article class="research-agent-card"><div class="research-agent-number">AGENT 01</div><h3>time gate agent</h3><p>检查每次技术指标查询的时间范围，再复核实际召回的记录。</p><ul><li>截止时间为预测交易时段开始前 30 分钟，统一 UTC+0，等于截止的记录可返回。</li><li>模型自主选择指标、开始时间和结束时间；省略结束时间则使用固定截止。</li><li>越界、时间不明或缺少时区的查询被拒绝，返回原因供模型修正。</li></ul></article><article class="research-agent-card"><div class="research-agent-number">AGENT 02</div><h3>evaluator agent</h3><p>提取并评估下一交易日的四项预测。</p><ul><li>方向：次日收盘相对当天收盘的方向正确率。</li><li>最高价、最低价：分别计算 MAE。</li><li>收盘涨跌幅：(次日收盘 / 当日收盘 − 1) × 100%，计算 MAE（百分点）。</li></ul></article></div>`;
-    const protocol = `<dl class="research-protocol"><div><dt>唯一数据接口</dt><dd>env00.search_indicators</dd></div><div><dt>可用信息</dt><dd>题干已知日线，以及经 time gate 验证的冻结 K 线、量价、持仓等技术指标。</dd></div><div><dt>查询范围</dt><dd>2026-01-01 00:00 UTC+0 起，最晚到预测交易时段开始前 30 分钟。缺失指标明确返回不可用。</dd></div><div><dt>搜索权限</dt><dd>新闻、联网搜索和本地新闻搜索全部关闭；执行层不注册新闻工具，并拒绝越权调用。</dd></div><div><dt>分析与记录</dt><dd>模型自由撰写详细公开分析文档，保存题目、预测日期、全部技术指标查询及返回和四项最终答案。</dd></div><div><dt>实验</dt><dd>Exp00 · 与 Exp01 使用相同冻结题目、技术指标及模型参数；等待 Exp01 执行、补跑和审计结束后启动。</dd></div></dl>`;
+    const agents = `<div class="research-agent-grid"><article class="research-agent-card"><div class="research-agent-number">AGENT 01</div><h3>time gate agent</h3><p>检查每次技术指标查询的时间范围，再复核实际召回的记录。</p><ul><li>截止时间为预测交易时段开始前 30 分钟，统一 UTC+8，等于截止的记录可返回。</li><li>模型自主选择指标、开始时间和结束时间；省略结束时间则使用固定截止。</li><li>越界、时间不明或缺少时区的查询被拒绝，返回原因供模型修正。</li></ul></article><article class="research-agent-card"><div class="research-agent-number">AGENT 02</div><h3>evaluator agent</h3><p>提取并评估下一交易日的四项预测。</p><ul><li>方向：次日收盘相对当天收盘的方向正确率。</li><li>最高价、最低价：分别计算 MAE。</li><li>收盘涨跌幅：(次日收盘 / 当日收盘 − 1) × 100%，计算 MAE（百分点）。</li></ul></article></div>`;
+    const protocol = `<dl class="research-protocol"><div><dt>唯一数据接口</dt><dd>env00.search_indicators</dd></div><div><dt>可用信息</dt><dd>题干已知日线，以及经 time gate 验证的冻结 K 线、量价、持仓等技术指标。</dd></div><div><dt>查询范围</dt><dd>2026-01-01 08:00 UTC+8 起，最晚到预测交易时段开始前 30 分钟。缺失指标明确返回不可用。</dd></div><div><dt>搜索权限</dt><dd>新闻、联网搜索和本地新闻搜索全部关闭；执行层不注册新闻工具，并拒绝越权调用。</dd></div><div><dt>分析与记录</dt><dd>模型自由撰写详细公开分析文档，保存题目、预测日期、全部技术指标查询及返回和四项最终答案。</dd></div><div><dt>实验</dt><dd>Exp00 · 与 Exp01 使用相同冻结题目、技术指标及模型参数；等待 Exp01 执行、补跑和审计结束后启动。</dd></div></dl>`;
     return toolbar('', '') + identity + agents + panel('技术指标获取接口与环境规则','',protocol);
   }
 
   function noToolsEnvironment() {
     const identity = `<section class="research-identity"><div class="environment-mark" aria-hidden="true">02</div><div><div class="research-kicker">EVALUATION ENVIRONMENT</div><h2>env02</h2><p>主连日频 · 仅题干与已知行情 · 四项预测</p></div><div class="research-tag-group"><span class="research-tag">1 agent</span><span class="research-tag">无搜索与工具接口</span></div></section>`;
     const agents = `<div class="research-agent-grid"><article class="research-agent-card"><div class="research-agent-number">AGENT 01</div><h3>evaluator agent</h3><p>模型独立完成预测后，提取四项答案并对照独立保存的真实结果评分。</p><ul><li>方向：次日收盘相对当天收盘的方向正确率。</li><li>最高价、最低价：分别计算 MAE，按主连原币种报告。</li><li>收盘涨跌幅：(次日收盘 / 当日收盘 − 1) × 100%，计算 MAE（百分点）。</li><li>实盘先锁定预测，真实行情完整后结算。</li></ul></article></div>`;
-    const fields = [['环境协议','env02-no-tools-close-direction-return-range-v1'],['模型输入','仅题干、已知日线行情及已知／预测交易区间；每题独立会话'],['模型接口','无；不注册新闻、技术指标、联网搜索或任何其他工具'],['执行限制','关闭浏览器、文件、shell、应用、插件、外部记忆与多 Agent 工具；模型尝试调用工具时拒绝该次结果，不执行调用'],['环境 Agent','仅 evaluator agent；不配置检索时间审核 Agent'],['时间区间','已知与预测交易区间统一显示 UTC+0；无检索截止时间'],['可核对记录','实际模型输入、公开分析文档、最终四项预测、评分及无工具权限校验记录'],['比较范围','同模式、同环境协议、同数据版本、同品类；USD / CNY 分开报告']];
+    const fields = [['环境协议','env02-no-tools-close-direction-return-range-v1'],['模型输入','仅题干、已知日线行情及已知／预测交易区间；每题独立会话'],['模型接口','无；不注册新闻、技术指标、联网搜索或任何其他工具'],['执行限制','关闭浏览器、文件、shell、应用、插件、外部记忆与多 Agent 工具；模型尝试调用工具时拒绝该次结果，不执行调用'],['环境 Agent','仅 evaluator agent；不配置检索时间审核 Agent'],['时间区间','已知与预测交易区间统一显示 UTC+8；无检索截止时间'],['可核对记录','实际模型输入、公开分析文档、最终四项预测、评分及无工具权限校验记录'],['比较范围','同模式、同环境协议、同数据版本、同品类；USD / CNY 分开报告']];
     const protocol = `<dl class="research-protocol">${fields.map(([label,value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
     return toolbar('模型仅依据题干与已知行情直接预测；环境不提供搜索或工具接口。') + identity + agents + panel('环境协议','真实答案由评估侧保存，不进入模型提示。',protocol);
   }
@@ -1071,17 +1074,17 @@
     const identity = `<section class="research-identity"><div class="environment-mark" aria-hidden="true">01</div><div><div class="research-kicker">EVALUATION ENVIRONMENT · V5</div><h2>env01</h2><p>主连日频 · 模型主动搜索 · 四项预测</p></div><div class="research-tag-group"><span class="research-tag">2 agents</span><span class="research-tag">新闻 + 技术指标</span><span class="research-tag">逐次 time gate</span></div></section>`;
     const steps = [['当天主连行情','输入已完成的日线 OHLC'],['模型选择查询','自主决定新闻关键词和指标时间段'],['time gate agent','提供预测交易时段开始前 30 分钟的 UTC 截止'],['env01 · search_news / search_indicators','按关键词、指标与精确时间检索，再审核召回时间'],['模型读取与继续搜索','越界返回原因，模型修正后重查'],['锁定四项预测','方向 / 涨跌幅 / 高点 / 低点'],['evaluation agent','目标日收盘后独立评分']];
     const flow = `<ol class="research-search-flow" aria-label="env01 主动搜索评估流程">${steps.map(([title,description],index) => `<li><span>${String(index+1).padStart(2,'0')}</span><strong>${title}</strong><small>${description}</small></li>`).join('')}</ol>`;
-    const agents = `<div class="research-agent-grid"><article class="research-agent-card"><div class="research-agent-number">AGENT 01</div><h3>time gate agent</h3><p>模型每次调用 search_news 或 search_indicators，先提供统一截止时间，接口按时分筛选，再审核召回结果，最后向模型返回合格内容。</p><ul><li>关键词、指标和时间段由模型主动输入，只检索本轮冻结的本地档案。</li><li>页面统一用 UTC+0 显示已知与预测区间。新闻与技术指标的检索截止统一为预测交易时段开始前 30 分钟，含夜盘与跨日时段；等于截止的记录可以返回。</li><li>技术查询须指定指标与开始时分，可选结束时分；省略结束时间时使用统一截止。历史起点为 UTC+0 2026-01-01 00:00。</li><li>越界、缺少时分或无时区的查询整次拒绝，向模型返回原因与合法时间范围，允许修正后重新查询。</li><li>时间不明、晚于截止或审核排除的内容不放行，不进入模型返回。</li><li>调用参数、实际返回正文和 time gate 审核摘要分别归档，预测锁定后不重跑模型。</li></ul></article><article class="research-agent-card"><div class="research-agent-number">AGENT 02</div><h3>evaluation agent</h3><p>提取四项预测，读取独立保存的真实结果并评分。</p><ul><li>方向：比较下一交易日收盘价与当天收盘价，以正确率评价。</li><li>涨跌幅：(次日收盘 / 当日收盘 − 1) × 100%，MAE 单位为百分点。</li><li>高点 / 低点：下一交易日日内最高价、最低价，分别计算 MAE。</li><li>实盘没有完整真值时只保存预测，等待结算，不生成模拟分数。</li></ul></article></div>`;
-    const protocol = `<dl class="research-protocol"><div><dt>环境版本</dt><dd>env01 v5 · UTC 时分检索 · 开始前 30 分钟截止</dd></div><div><dt>时间区间</dt><dd>每题分别列明“已知 YYYY-MM-DD HH:mm — YYYY-MM-DD HH:mm”和“预测 YYYY-MM-DD HH:mm — YYYY-MM-DD HH:mm”，均为 UTC+0；分段时段可展开查看，特殊时段未核实则明确留空。</dd></div><div><dt>行情依据</dt><dd>WTI / Brent / SC 主连，供应商真实日频序列；时段按各自交易所规则，Brent 主连与 NYMEX BZ 月份合约分别处理。</dd></div><div><dt>模型入口</dt><dd>Codex CLI / AIHub · 每题独立会话</dd></div><div><dt>信息获取</dt><dd>模型提交新闻关键词或指标时间段 → time gate 提供截止 → 本地按时间检索 → time gate 复核 → 返回合格内容；模型可继续查询</dd></div><div><dt>信息范围</dt><dd>两类检索只返回在预测交易时段开始前 30 分钟已可用的新闻和指标，精确到 UTC+0 时分；题干已知行情仍依 Benchmark 输入规则。</dd></div><div><dt>联网搜索</dt><dd><span class="research-status completed">关闭</span> · 仅开放环境本地新闻与指标工具</dd></div><div><dt>方向结算</dt><dd>次日收盘价相对当日收盘价：涨 / 跌 / 平</dd></div><div><dt>数值指标</dt><dd>涨跌幅 MAE（百分点）、最高价 MAE、最低价 MAE</dd></div><div><dt>实盘流程</dt><dd>先锁定预测，目标交易日行情完整后评分；休市等待下一实际交易日</dd></div><div><dt>比较范围</dt><dd>同模式、同环境协议、同数据版本、同品类；USD / CNY 分开报告</dd></div><div><dt>可见记录</dt><dd>题目与预测日期、查询参数、实际返回新闻和技术指标、长篇公开分析文档和最终答案；隐藏内部思考无法导出</dd></div><div><dt>历史运行</dt><dd>v2、v3 与 v4 历史结果保留原协议；v4 提前2小时，v5 提前30分钟，成绩按协议分别比较</dd></div></dl>`;
-    const example = environmentExample ? panel('题目时间区间示例',`${esc(names[environmentExample.family] || environmentExample.family || '')} · 当前题库 · ${esc(environmentExample.case_id || '')}`,timeWindowsMarkup({...environmentExample,retrieval_time_policy:'forecast-start-minus-30m-utc-v1'})) : panel('题目时间区间示例','UTC+0',`<p class="research-muted benchmark-time-placeholder">${environmentExamplePending ? '正在读取当前题库的已知与预测区间…' : '当前没有可核对时分区间的题目；生成题库后在此显示实际区间。'}</p>`);
-    return toolbar('回测与实盘均为日频；已知区间与预测区间统一显示 UTC+0。检索截止为预测交易时段开始前 30 分钟，由 time gate 提供并复核。') + identity + flow + example + agents + panel('环境协议','真实答案由评估侧保存，不进入模型提示。',protocol) + '<div class="research-note"><strong>历史新闻范围</strong><p>历史回填新闻按原始首发时间筛选；本轮冻结新闻库，搜索不额外访问外网。逐题记录保留实际返回范围与审核摘要，长篇公开分析文档以模型实际返回为准。</p></div>';
+    const agents = `<div class="research-agent-grid"><article class="research-agent-card"><div class="research-agent-number">AGENT 01</div><h3>time gate agent</h3><p>模型每次调用 search_news 或 search_indicators，先提供统一截止时间，接口按时分筛选，再审核召回结果，最后向模型返回合格内容。</p><ul><li>关键词、指标和时间段由模型主动输入，只检索本轮冻结的本地档案。</li><li>页面统一用 UTC+8 显示已知与预测区间。新闻与技术指标的检索截止统一为预测交易时段开始前 30 分钟，含夜盘与跨日时段；等于截止的记录可以返回。</li><li>技术查询须指定指标与开始时分，可选结束时分；省略结束时间时使用统一截止。历史起点为 UTC+8 2026-01-01 00:00。</li><li>越界、缺少时分或无时区的查询整次拒绝，向模型返回原因与合法时间范围，允许修正后重新查询。</li><li>时间不明、晚于截止或审核排除的内容不放行，不进入模型返回。</li><li>调用参数、实际返回正文和 time gate 审核摘要分别归档，预测锁定后不重跑模型。</li></ul></article><article class="research-agent-card"><div class="research-agent-number">AGENT 02</div><h3>evaluation agent</h3><p>提取四项预测，读取独立保存的真实结果并评分。</p><ul><li>方向：比较下一交易日收盘价与当天收盘价，以正确率评价。</li><li>涨跌幅：(次日收盘 / 当日收盘 − 1) × 100%，MAE 单位为百分点。</li><li>高点 / 低点：下一交易日日内最高价、最低价，分别计算 MAE。</li><li>实盘没有完整真值时只保存预测，等待结算，不生成模拟分数。</li></ul></article></div>`;
+    const protocol = `<dl class="research-protocol"><div><dt>环境版本</dt><dd>env01 v5 · UTC 时分检索 · 开始前 30 分钟截止</dd></div><div><dt>时间区间</dt><dd>每题分别列明“已知 YYYY-MM-DD HH:mm — YYYY-MM-DD HH:mm”和“预测 YYYY-MM-DD HH:mm — YYYY-MM-DD HH:mm”，均为 UTC+8；分段时段可展开查看，特殊时段未核实则明确留空。</dd></div><div><dt>行情依据</dt><dd>WTI / Brent / SC 主连，供应商真实日频序列；时段按各自交易所规则，Brent 主连与 NYMEX BZ 月份合约分别处理。</dd></div><div><dt>模型入口</dt><dd>Codex CLI / AIHub · 每题独立会话</dd></div><div><dt>信息获取</dt><dd>模型提交新闻关键词或指标时间段 → time gate 提供截止 → 本地按时间检索 → time gate 复核 → 返回合格内容；模型可继续查询</dd></div><div><dt>信息范围</dt><dd>两类检索只返回在预测交易时段开始前 30 分钟已可用的新闻和指标，精确到 UTC+8 时分；题干已知行情仍依 Benchmark 输入规则。</dd></div><div><dt>联网搜索</dt><dd><span class="research-status completed">关闭</span> · 仅开放环境本地新闻与指标工具</dd></div><div><dt>方向结算</dt><dd>次日收盘价相对当日收盘价：涨 / 跌 / 平</dd></div><div><dt>数值指标</dt><dd>涨跌幅 MAE（百分点）、最高价 MAE、最低价 MAE</dd></div><div><dt>实盘流程</dt><dd>先锁定预测，目标交易日行情完整后评分；休市等待下一实际交易日</dd></div><div><dt>比较范围</dt><dd>同模式、同环境协议、同数据版本、同品类；USD / CNY 分开报告</dd></div><div><dt>可见记录</dt><dd>题目与预测日期、查询参数、实际返回新闻和技术指标、长篇公开分析文档和最终答案；隐藏内部思考无法导出</dd></div><div><dt>历史运行</dt><dd>v2、v3 与 v4 历史结果保留原协议；v4 提前2小时，v5 提前30分钟，成绩按协议分别比较</dd></div></dl>`;
+    const example = environmentExample ? panel('题目时间区间示例',`${esc(names[environmentExample.family] || environmentExample.family || '')} · 当前题库 · ${esc(environmentExample.case_id || '')}`,timeWindowsMarkup({...environmentExample,retrieval_time_policy:'forecast-start-minus-30m-utc-v1'})) : panel('题目时间区间示例','UTC+8',`<p class="research-muted benchmark-time-placeholder">${environmentExamplePending ? '正在读取当前题库的已知与预测区间…' : '当前没有可核对时分区间的题目；生成题库后在此显示实际区间。'}</p>`);
+    return toolbar('回测与实盘均为日频；已知区间与预测区间统一显示 UTC+8。检索截止为预测交易时段开始前 30 分钟，由 time gate 提供并复核。') + identity + flow + example + agents + panel('环境协议','真实答案由评估侧保存，不进入模型提示。',protocol) + '<div class="research-note"><strong>历史新闻范围</strong><p>历史回填新闻按原始首发时间筛选；本轮冻结新闻库，搜索不额外访问外网。逐题记录保留实际返回范围与审核摘要，长篇公开分析文档以模型实际返回为准。</p></div>';
   }
 
   function skillEnvironment(id) {
     const skill = id === 'env03' ? 's01' : 's02';
     const title = id === 'env03' ? 's01 搜索策略' : 's02 RSI 搜索策略';
     const identity = `<section class="research-identity"><div class="environment-mark" aria-hidden="true">${id.slice(-2)}</div><div><div class="research-kicker">EVALUATION ENVIRONMENT · SKILL</div><h2>${id}</h2><p>主连日频 · ${title} · 四项预测</p></div><div class="research-tag-group"><span class="research-tag">2 agents</span><span class="research-tag">新闻 + 技术指标</span><span class="research-tag">冻结 skill</span></div></section>`;
-    const protocol = `<dl class="research-protocol"><div><dt>环境协议</dt><dd>${id} · env01 v5 UTC+0 提前30分钟截止</dd></div><div><dt>Skill</dt><dd>${skill} · 每个运行冻结正文和 SHA-256；Skill 只约束搜索顺序与分析分支，不提供参考答案。</dd></div><div><dt>数据接口</dt><dd>${id}.search_news / ${id}.search_indicators · 仅本地冻结新闻和技术指标</dd></div><div><dt>检索流程</dt><dd>模型先读取 skill，根据当前K线、指标和搜索结果选择下一步关键词；time gate 逐次复核新闻与指标。</dd></div><div><dt>评估</dt><dd>方向按次日收盘判断；涨跌幅、高点、低点分别计算 MAE；记录保留公开分析文档和完整工具轨迹。</dd></div></dl>`;
+    const protocol = `<dl class="research-protocol"><div><dt>环境协议</dt><dd>${id} · env01 v5 UTC+8 提前30分钟截止</dd></div><div><dt>Skill</dt><dd>${skill} · 每个运行冻结正文和 SHA-256；Skill 只约束搜索顺序与分析分支，不提供参考答案。</dd></div><div><dt>数据接口</dt><dd>${id}.search_news / ${id}.search_indicators · 仅本地冻结新闻和技术指标</dd></div><div><dt>检索流程</dt><dd>模型先读取 skill，根据当前K线、指标和搜索结果选择下一步关键词；time gate 逐次复核新闻与指标。</dd></div><div><dt>评估</dt><dd>方向按次日收盘判断；涨跌幅、高点、低点分别计算 MAE；记录保留公开分析文档和完整工具轨迹。</dd></div></dl>`;
     return toolbar(`${id} 在 env01 检索协议上加载 ${skill}，用于比较检索策略对方向和数值误差的影响。`) + identity + panel('环境协议','skill 搜索策略实验',protocol);
   }
 
@@ -1129,7 +1132,7 @@
     else if (!all.length) body = empty('当前题库暂无可用问题','主连来源缺少合格日线时保留空结果，不用月份合约或模拟行情替代。');
     else if (!questions.length) body = benchmarkNoMatches();
     else body = `<div class="research-table-scroll"><table class="research-table benchmark-table benchmark-four-table"><thead><tr><th>主连 / 已知交易日</th><th>预测交易日</th><th>评估器题目</th><th>真实答案</th></tr></thead><tbody>${questions.slice((page-1)*15,page*15).map(item => `<tr data-backtest-case="${esc(item.case_id)}"><td><strong>${esc(item.contract_code || item.family)}</strong><small>${date(item.input_date)}</small><small class="research-price-label">收 ${numeric(item.current_price)} <span>${esc(unitFor(item))}</span></small>${item.current_bar ? `<small>高 ${numeric(item.current_bar.high)} / 低 ${numeric(item.current_bar.low)}</small>` : ''}</td><td>${date(item.actual_target_date || item.target_date)}<small>${item.actual_target_date ? '实际交易日' : item.target_date_is_expected ? '下一交易日预估' : '下一交易日'}</small>${item.target_date_is_expected ? `<small>${esc(item.live_target_date_note || '休市时等待下一实际交易日')}</small>` : ''}</td><td class="benchmark-question">${timeWindowsMarkup(item)}${questionTextMarkup(item)}<small class="research-case-id">${esc(item.case_id)}</small></td><td>${answerMarkup(item,unitFor(item))}</td></tr>`).join('')}</tbody></table></div><div class="research-pagination"><span>显示 ${(page-1)*15+1}–${Math.min(page*15,questions.length)} / ${number(questions.length)} 题</span><div><button type="button" class="button secondary" data-research-action="previous" ${page <= 1 ? 'disabled' : ''}>上一页</button><span>${page} / ${pages}</span><button type="button" class="button secondary" data-research-action="next" ${page >= pages ? 'disabled' : ''}>下一页</button></div></div>`;
-    const heading = toolbar(`回测 ${version}${range ? ` · ${backtestV2PeriodLabel(range)}` : ''} · 日频 · UTC+0`,buildButton());
+    const heading = toolbar(`回测 ${version}${range ? ` · ${backtestV2PeriodLabel(range)}` : ''} · 日频 · UTC+8`,buildButton());
     const issueFamilies = familyId === 'all' ? families : [familyId];
     const sourceWarning = issueFamilies.map(id => {
       const issue = current.errors?.[id] || (current.families || []).find(item => item.id === id)?.error;
@@ -1137,7 +1140,7 @@
     }).join('');
     const units = familyId === 'all' ? '各合约报价单位（WTI / Brent 为美元 / 桶，SC 为元 / 桶）' : familyId === 'SC' ? '元 / 桶' : '美元 / 桶';
     const note = `<div class="research-note"><strong>统一结算口径</strong><p>方向和涨跌幅均按下一交易日收盘价相对当天收盘价计算；高点、低点取下一交易日日内真实最高、最低价。回测真值与模型输入隔离。涨跌幅 MAE 使用百分点，高低价 MAE 使用${esc(units)}。</p>${current.dataset_id ? `<p>主连版本 ${esc(current.dataset_id)} · ${esc(current.coverage || '')}</p>` : ''}</div>`;
-    return heading + sourceWarning + dataSummary() + backtestV2CoverageMarkup(current) + panel(`回测 ${version} · 主连 QA`,`${range ? `已知与预测交易日均在 ${range.start} 至 ${range.end}${range.inclusive ? '（含首尾）' : ''}，时分按 UTC+0 展示。` : ''}在题库内切换合约，或按题干、合约代码、已知与预测日期、题号搜索。`,benchmarkFilterMarkup(all,questions) + body) + note;
+    return heading + sourceWarning + dataSummary() + backtestV2CoverageMarkup(current) + panel(`回测 ${version} · 主连 QA`,`${range ? `已知与预测交易日均在 ${range.start} 至 ${range.end}${range.inclusive ? '（含首尾）' : ''}，时分按 UTC+8 展示。` : ''}在题库内切换合约，或按题干、合约代码、已知与预测日期、题号搜索。`,benchmarkFilterMarkup(all,questions) + body) + note;
   }
 
   function liveRunFor(item) {
@@ -1148,9 +1151,9 @@
   }
   function liveDeadline(item) {
     const start = questionWindows(item)?.forecast?.start_utc;
-    if (utcMinute(start)) return Date.parse(start) - 30 * 60 * 1000;
+    if (displayMinute(start)) return Date.parse(start) - 30 * 60 * 1000;
     const deadline = item?.submission_deadline_utc || item?.forecast_deadline || item?.live_deadline_at;
-    return utcMinute(deadline) ? Date.parse(deadline) : NaN;
+    return displayMinute(deadline) ? Date.parse(deadline) : NaN;
   }
   function liveCountdownValue(deadline,now = Date.now()) {
     if (!Number.isFinite(deadline)) return '—';
@@ -1159,7 +1162,7 @@
   }
   function liveCountdownMarkup(item,now = Date.now()) {
     const deadline = liveDeadline(item),known = Number.isFinite(deadline),expired = known && now >= deadline;
-    const basis = utcMinute(questionWindows(item)?.forecast?.start_utc) ? '预测开始前 30 分钟' : '按已保存的截止时间';
+    const basis = displayMinute(questionWindows(item)?.forecast?.start_utc) ? '预测开始前 30 分钟' : '按已保存的截止时间';
     return `<div class="benchmark-live-countdown${expired ? ' is-expired' : ''}" data-live-countdown="${known ? esc(new Date(deadline).toISOString()) : ''}" role="timer" aria-label="提交截止倒计时"><span>距提交截止</span><strong data-countdown-value>${liveCountdownValue(deadline,now)}</strong><small data-countdown-status>${!known ? '截止时间待核实' : expired ? '已截止' : basis}</small></div>`;
   }
   function liveDeadlineMarkup(deadline) {
@@ -1212,7 +1215,7 @@
     all.forEach(item => {if (!latest.has(item.family)) latest.set(item.family,item);});
     const pages = Math.max(1,Math.ceil(questions.length / 15));page = Math.max(1,Math.min(page,pages));
     const unit = familyId === 'all' ? '各合约报价单位（WTI / Brent 为美元 / 桶，SC 为元 / 桶）' : family?.unit || (familyId === 'SC' ? '元 / 桶' : '美元 / 桶');
-    const heading = toolbar('实盘 · 日频 · UTC+0',buildButton());
+    const heading = toolbar('实盘 · 日频 · UTC+8',buildButton());
     const issueFamilies = familyId === 'all' ? families : [familyId];
     const warnings = [...issueFamilies.map(id => {
       const issue = current.errors?.[id];
@@ -1230,13 +1233,13 @@
 
   function liveDetailTimeMarkup(window) {
     const segments = window?.segments || [];
-    if (segments.length > 1) return `<ul class="live-question-time-segments">${segments.map(segment => `<li>${segment.label ? `<span>${esc(segment.label)}</span>` : ''}${utcMinute(segment.start_utc) && utcMinute(segment.end_utc) ? `<time>${esc(utcMinute(segment.start_utc))} — ${esc(utcMinute(segment.end_utc))} UTC+0</time>` : '<span>时段待核实</span>'}</li>`).join('')}</ul>`;
-    return utcMinute(window?.start_utc) && utcMinute(window?.end_utc) ? `<time>${esc(windowRange(window))} UTC+0</time>` : '<span>时段待核实</span>';
+    if (segments.length > 1) return `<ul class="live-question-time-segments">${segments.map(segment => `<li>${segment.label ? `<span>${esc(segment.label)}</span>` : ''}${displayMinute(segment.start_utc) && displayMinute(segment.end_utc) ? `<time>${esc(displayMinute(segment.start_utc))} — ${esc(displayMinute(segment.end_utc))} UTC+8</time>` : '<span>时段待核实</span>'}</li>`).join('')}</ul>`;
+    return displayMinute(window?.start_utc) && displayMinute(window?.end_utc) ? `<time>${esc(windowRange(window))} UTC+8</time>` : '<span>时段待核实</span>';
   }
   function liveQuestionDetailsMarkup(item) {
     const windows = questionWindows(item);
     const cutoff = item.time_windows?.information_cutoff_utc;
-    return `<dl class="live-question-details-fields"><div><dt>已知时间</dt><dd>${liveDetailTimeMarkup(windows?.known)}</dd></div><div><dt>预测时间</dt><dd>${liveDetailTimeMarkup(windows?.forecast)}</dd></div><div><dt>事件截止</dt><dd>${utcMinute(cutoff) ? stamp(cutoff) : '待核实'}</dd></div><div><dt>题目</dt><dd class="live-question-full-text">${esc(item.question || '未记录题目')}</dd></div></dl>`;
+    return `<dl class="live-question-details-fields"><div><dt>已知时间</dt><dd>${liveDetailTimeMarkup(windows?.known)}</dd></div><div><dt>预测时间</dt><dd>${liveDetailTimeMarkup(windows?.forecast)}</dd></div><div><dt>事件截止</dt><dd>${displayMinute(cutoff) ? stamp(cutoff) : '待核实'}</dd></div><div><dt>题目</dt><dd class="live-question-full-text">${esc(window.OilTime.text(item.question || '未记录题目'))}</dd></div></dl>`;
   }
   function openLiveQuestionDetails(item) {
     if (!options.openLiveQuestionDetails) return;
@@ -1286,7 +1289,7 @@
       const completed = payload.items.filter(item => ['predicted_pending','success'].includes(item.status) && item.predicted).length;
       const notice = livePredictionError ? `<div class="research-inline-error" role="status">${esc(livePredictionError)} <button type="button" class="research-link" data-live-predictions-retry>重新读取</button></div>` : '';
       const issues = (payload.errors || []).map(item => `<div class="research-inline-error" role="status">${esc(typeof item === 'string' ? item : item.message || item.error || '部分预测记录校验失败')}</div>`).join('');
-      content.innerHTML = `<div class="live-predictions-summary"><p>预测交易日 ${date(question.target_date)} · UTC+0</p><span>已锁定 ${completed} / ${payload.items.length} 个模型${actualFor(question) ? '' : ' · 待结算'}</span></div>${inputMarketMarkup({date:question.input_date,...question.current_bar,close:question.current_price},esc(unit))}${notice}${issues}${livePredictionsTable({...payload,question})}<p class="live-predictions-note">预测在截止前提交并锁定；真实结果完整后显示误差。页面自动更新预测进度。</p>`;
+      content.innerHTML = `<div class="live-predictions-summary"><p>预测交易日 ${date(question.target_date)} · UTC+8</p><span>已锁定 ${completed} / ${payload.items.length} 个模型${actualFor(question) ? '' : ' · 待结算'}</span></div>${inputMarketMarkup({date:question.input_date,...question.current_bar,close:question.current_price},esc(unit))}${notice}${issues}${livePredictionsTable({...payload,question})}<p class="live-predictions-note">预测在截止前提交并锁定；真实结果完整后显示误差。页面自动更新预测进度。</p>`;
     }
     content.scrollTop = scroll.top;
     const table = content.querySelector('.live-predictions-table-scroll');
@@ -1346,13 +1349,13 @@
       const index = all.indexOf(item) + 1;
       const temporalFocus = ({data_release:'数据发布',policy_decision:'政策决定',event_detail:'事件进展',forecast_update:'预测更新'})[item.temporal_focus] || '';
       const temporalRationale = typeof item.temporal_rationale === 'string' ? item.temporal_rationale.trim() : '';
-      return `<article class="memory-question-card" data-memory-case="${esc(item.case_id)}"><header><span class="memory-question-number">${String(index).padStart(3,'0')}</span><div><span class="memory-question-month">${esc(item.month)}</span><h3>${esc(item.event || '金融事件')}</h3></div><span class="memory-question-type">填空题</span></header><p class="memory-question-text">${esc(item.question)}</p><div class="memory-answer"><span>答案</span><strong>${esc(answer)}</strong>${aliases.length ? `<small>接受：${aliases.map(esc).join(' / ')}</small>` : ''}</div><div class="memory-source"><span class="memory-source-label">引用新闻</span><div>${sourceUrl}<p>${esc(source.source_name || '来源未记录')} · ${stamp(source.published_at)}</p>${source.news_id ? `<button type="button" class="research-link memory-news-record" data-memory-news="${esc(source.news_id)}">查看事件库记录</button>` : ''}</div></div>${evidence || item.event_rationale || temporalRationale ? `<details class="memory-evidence" data-case-key="${esc(item.case_id)}:memory-evidence"><summary>查看出题依据与事件重要性</summary>${evidence ? `<blockquote>${esc(evidence)}</blockquote>` : ''}${item.event_rationale ? `<p>${esc(item.event_rationale)}</p>` : ''}${temporalRationale ? `<p><b>时效性依据：</b>${temporalFocus ? `${esc(temporalFocus)} · ` : ''}${esc(temporalRationale)}</p>` : ''}<small>${esc(item.case_id)}</small></details>` : ''}</article>`;
+      return `<article class="memory-question-card" data-memory-case="${esc(item.case_id)}"><header><span class="memory-question-number">${String(index).padStart(3,'0')}</span><div><span class="memory-question-month">${esc(item.month)}</span><h3>${esc(item.event || '金融事件')}</h3></div><span class="memory-question-type">填空题</span></header><p class="memory-question-text">${esc(window.OilTime.text(item.question))}</p><div class="memory-answer"><span>答案</span><strong>${esc(answer)}</strong>${aliases.length ? `<small>接受：${aliases.map(esc).join(' / ')}</small>` : ''}</div><div class="memory-source"><span class="memory-source-label">引用新闻</span><div>${sourceUrl}<p>${esc(source.source_name || '来源未记录')} · ${stamp(source.published_at)}</p>${source.news_id ? `<button type="button" class="research-link memory-news-record" data-memory-news="${esc(source.news_id)}">查看事件库记录</button>` : ''}</div></div>${evidence || item.event_rationale || temporalRationale ? `<details class="memory-evidence" data-case-key="${esc(item.case_id)}:memory-evidence"><summary>查看出题依据与事件重要性</summary>${evidence ? `<blockquote>${esc(evidence)}</blockquote>` : ''}${item.event_rationale ? `<p>${esc(item.event_rationale)}</p>` : ''}${temporalRationale ? `<p><b>时效性依据：</b>${temporalFocus ? `${esc(temporalFocus)} · ` : ''}${esc(temporalRationale)}</p>` : ''}<small>${esc(item.case_id)}</small></details>` : ''}</article>`;
     }).join('');
     const pagination = `<div class="research-pagination"><span>${questions.length ? `显示 ${(page-1)*10+1}–${Math.min(page*10,questions.length)} / ${number(questions.length)} 题` : '暂无题目'}</span><div><button type="button" class="button secondary" data-research-action="previous" ${page <= 1 ? 'disabled' : ''}>上一页</button><span>${page} / ${pages}</span><button type="button" class="button secondary" data-research-action="next" ${page >= pages ? 'disabled' : ''}>下一页</button></div></div>`;
     const methodology = memoryDataset.methodology || {};
     const methodologyFields = [
       ['事件选择','selection','从现有原油与宏观金融事件库中，按编辑判断每月选择 10 个重要事件，各引用一条新闻制作单空填空题。重要性选择含主观判断，覆盖范围受现有事件库限制。'],
-      ['月份口径','month_basis','按引用新闻的首次发布时间（UTC+0）归属月份。'],
+      ['月份口径','month_basis','沿用冻结题库的月份归属；时间戳以 UTC+8 展示。'],
       ['时效性要求','temporal_specificity','填空考查当次报道的新事实，排除长期身份、地理常识和可由题干推算的答案；日期仅用于定位。'],
       ['评估方式','evaluation','正式评估须使用独立闭卷会话，仅输入题干，不提供答案、引用或证据，关闭检索与联网。'],
       ['解释边界','limitation','答对表示模型可能掌握相关历史事实，单次正确回答不能独立证明训练数据泄漏。'],

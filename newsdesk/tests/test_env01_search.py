@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from newsdesk.env01_search import (LocalNewsSearch, MAX_RESPONSE_BYTES, canonical,
+from newsdesk.env01_search import (LocalNewsSearch, canonical,
                                   digest, load_context, serve)
 from time_gate_agent.local import LocalTimeGate
 
@@ -190,19 +190,17 @@ class LocalNewsSearchTest(unittest.TestCase):
         self.assertEqual(restarted.search("原油")["status"], "unavailable")
         self.assertEqual(restarted.summary()["call_count"], 1)
 
-    def test_response_has_exact_original_prefix_and_byte_budget(self):
+    def test_long_reports_return_in_full_without_response_or_total_body_caps(self):
         rows = [article(str(index), title="原油" + "长" * 2000, body="原油库存消息" * 2000) for index in range(8)]
         search = self.searcher(rows)
         result = search.search("原油", limit=8)
-        self.assertLessEqual(len(canonical(result).encode("utf-8")), MAX_RESPONSE_BYTES)
-        self.assertLessEqual(sum(len(item["body"]) for item in result["articles"]), 10000)
-        self.assertGreater(result["returned_count"], 0)
+        self.assertGreater(len(canonical(result).encode("utf-8")), 45000)
+        self.assertEqual(result["returned_count"], 8)
         for item in result["articles"]:
             original = next(row["body"] for row in rows if row["id"] == item["id"])
-            self.assertLessEqual(len(item["body"]), 4000)
-            self.assertEqual(item["body"], original[:len(item["body"])])
+            self.assertEqual(item["body"], original)
             self.assertEqual(item["stored_body_characters"], len(original))
-            self.assertEqual(item["provided_content_scope"], "excerpt")
+            self.assertEqual(item["provided_content_scope"], "stored_body")
         self.verify_receipt(search)
 
     def test_gate_failure_returns_opaque_error_and_private_audit(self):

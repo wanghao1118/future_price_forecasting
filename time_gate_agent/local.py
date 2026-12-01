@@ -120,9 +120,13 @@ class LocalTimeGate:
     name = "time gate agent"
     protocol = PROTOCOL
 
-    def __init__(self, articles, max_articles=8):
-        self.articles = json.loads(json.dumps(list(articles), ensure_ascii=False))
-        self.snapshot_sha256 = _digest(self.articles)
+    def __init__(self, articles, max_articles=8, copy_articles=True, snapshot_sha256=None):
+        # Evaluation runs reuse one immutable frozen snapshot. Keep the
+        # defensive deep-copy default for other callers, while allowing the
+        # server-side runner to share it across queued model runs.
+        self.articles = (json.loads(json.dumps(list(articles), ensure_ascii=False))
+                         if copy_articles else (articles if isinstance(articles, list) else list(articles)))
+        self.snapshot_sha256 = snapshot_sha256 or _digest(self.articles)
         self.max_articles = max(0, min(30, int(max_articles)))
 
     @staticmethod
@@ -302,7 +306,7 @@ class LocalTimeGate:
         if input_day >= target_day:
             raise ValueError("forecast_input_must_precede_target")
         family = case.get("family")
-        timezone_name = case.get("exchange_timezone") or ("Asia/Shanghai" if family == "SC" else "America/New_York")
+        timezone_name = case.get("exchange_timezone") or ("Asia/Shanghai" if family in {"SC", "AU"} else "America/New_York")
         boundary = _exact_boundary(case)
         retrieval = self.retrieval_boundary(case) if "retrieval_time_policy" in case else None
         if retrieval is not None:
@@ -330,7 +334,8 @@ class LocalTimeGate:
                 if not str(article.get("body", "")).strip():
                     raise ValueError("missing_article_body")
                 assets = article.get("assets") or []
-                if assets and family not in assets:
+                asset_filter = case.get('news_asset_filter') if case.get('news_scope') == 'shared_archive' else family
+                if asset_filter and assets and asset_filter not in assets:
                     raise ValueError("different_futures_category")
                 metadata_day = article.get("ingestion", {}).get("published_date")
                 if article["ingestion"].get("timezone_status") in {"unverified_timezone", "unverified_time"}:

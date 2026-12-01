@@ -35,7 +35,8 @@ def allowed_tools(context):
     environment = environment_id(context)
     if environment in ("env00-extend", "env02"):
         return ()
-    return ("search_indicators",) if environment == "env00" else ("search_news", "search_indicators")
+    base = ("search_indicators",) if environment == "env00" else ("search_news", "search_indicators")
+    return base + (("indicator_search",) if environment in NEWS_SEARCH_ENVIRONMENTS and context.get('macro_indicator_manifest') else ())
 
 
 def tool_mode(context):

@@ -2,7 +2,7 @@
   'use strict';
 
   const HOUR = 60 * 60 * 1000;
-  const PERIOD_LABELS = {'1h': '1小时', '1d': '日K', '1w': '周K', '1M': '月K'};
+  const PERIOD_LABELS = {'1d': '日K', '1w': '周K', '1M': '月K'};
   const UP = '#bc6b51';
   const DOWN = '#638773';
   const INDICATOR_LABELS = [
@@ -14,18 +14,15 @@
     ['atr14', 'ATR（14）'], ['bollinger', '布林带（20，2σ）'],
     ['realized_vol20', '年化波动率（20日）'], ['oi_change', '持仓量变化'],
   ];
-  const months = ['2026-12', '2027-01', '2027-02'];
-  const monthLabels = ['2026年12月', '2027年1月', '2027年2月'];
-  const families = [
-    {id: 'WTI', name: 'WTI', label: 'WTI 原油', exchange: 'NYMEX', currency: 'USD', unit: '美元 / 桶', codes: ['CLZ26', 'CLF27', 'CLG27']},
-    {id: 'Brent', name: 'Brent', label: 'Brent 原油', exchange: 'NYMEX', currency: 'USD', unit: '美元 / 桶', codes: ['BZZ26', 'BZF27', 'BZG27']},
-    {id: 'SC', name: 'SC', label: 'SC 原油', exchange: 'INE', currency: 'CNY', unit: '元 / 桶', codes: ['SC2612', 'SC2701', 'SC2702']},
-  ].map(family => ({...family, contracts: months.map((month, index) => ({
-    id: `${family.id.toLowerCase()}-${month.replace('-', '')}`,
-    code: family.codes[index], month, label: monthLabels[index],
-    familyId: family.id, exchange: family.exchange,
-    currency: family.currency, unit: family.unit,
-  }))}));
+  const families = [];
+  function configureCatalog(catalog) {
+    if (!Array.isArray(catalog?.families) || !catalog.families.length ||
+        catalog.families.some(market => !market.id || !Array.isArray(market.contracts) ||
+          market.contracts.some(contract => !contract.id?.endsWith('-main') || contract.series_type !== 'dominant_continuous'))) {
+      throw new Error('市场主连目录无效，请刷新重试。');
+    }
+    families.splice(0, families.length, ...catalog.families);
+  }
 
   function escapeHTML(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
@@ -95,27 +92,27 @@
   function dateLabel(time, period, full = false) {
     const date = new Date(time);
     if (Number.isNaN(date.valueOf())) return '—';
-    const text = date.toISOString().replace('T', ' ');
+    const text = period === '1h' ? window.OilTime.clock(date) : date.toISOString().replace('T', ' ');
     return text.slice(full ? 0 : 5, period === '1h' ? 16 : 10);
   }
 
-  function utcTimestamp(value, seconds = false) {
+  function displayTimestamp(value, seconds = false) {
     if (!value) return '—';
     if (typeof value === 'string' && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return `${value}（时区待确认）`;
     const date = new Date(value);
-    return Number.isNaN(date.valueOf()) ? String(value) : date.toISOString().slice(0, seconds ? 19 : 16).replace('T', ' ');
+    return window.OilTime.clock(date, seconds) || String(value);
   }
   function fetchedLabel(value) {
-    return utcTimestamp(value, true);
+    return displayTimestamp(value, true);
   }
   function asOfLabel(value, period) {
     if (!value) return '—';
     if (period !== '1h' || /^\d{4}-\d{2}-\d{2}$/.test(value)) return String(value).slice(0,10);
-    return fetchedLabel(value) + ' UTC+0';
+    return fetchedLabel(value) + ' UTC+8';
   }
   function sessionText(session, purpose = 'daily') {
     const heading = purpose === 'indicator' ? '交易日对应时段' : purpose === 'aggregate' ? '聚合常规交易时段范围' : '日K常规交易时段';
-    const prefix = `UTC+0 · ${heading}：`;
+    const prefix = `UTC+8 · ${heading}：`;
     if (session?.kind === 'closed') return prefix + (session.label || '休市，无常规交易时段');
     if (session?.timezone !== 'UTC' || !session.start_utc || !session.end_utc) return prefix + '时段待确认';
     if (purpose !== 'aggregate' && session.kind !== 'aggregated_schedule' && session.segments?.length > 1) {
@@ -126,7 +123,7 @@
         return `${Number.isFinite(distance) ? relative : ''}(${date})`;
       };
       session.segments.forEach(segment => {
-        const start = utcTimestamp(segment.start_utc), end = utcTimestamp(segment.end_utc);
+        const start = displayTimestamp(segment.start_utc), end = displayTimestamp(segment.end_utc);
         const startDay = start.slice(0,10), endDay = end.slice(0,10);
         const key = `${segment.label || ''}|${startDay}|${endDay}`;
         const clock = `${start.slice(11)}–${startDay === endDay ? end.slice(11) : `${relativeDay(endDay)} ${end.slice(11)}`}`;
@@ -137,15 +134,20 @@
       const caution = session.night_session_status === 'unconfirmed' || session.calendar_status === 'unconfirmed' ? '；夜盘及休市安排待确认' : '';
       return prefix + groups.map(group => `${group.heading} ${group.clocks.join(' / ')}`).join('；') + caution;
     }
-    const range = `${utcTimestamp(session.start_utc)} → ${utcTimestamp(session.end_utc)}`;
-    const label = String(session.label || '').replace('（UTC+0；', '（').replace('（UTC+0）', '');
-    return `${prefix}${label.includes(String(session.start_utc).slice(0,10)) && label.includes(String(session.end_utc).slice(0,10)) ? label : `${label ? `${label}；` : ''}${range}`}`;
+    const range = `${displayTimestamp(session.start_utc)} → ${displayTimestamp(session.end_utc)}`;
+    const relative = value => {
+      const day = window.OilTime.dateKey(value);
+      const delta = Math.round((Date.parse(day) - Date.parse(session.trading_date)) / (24 * HOUR));
+      return delta === 0 ? '当日' : delta === -1 ? '前一日' : delta === 1 ? '次日' : delta < 0 ? `前${-delta}日` : `后${delta}日`;
+    };
+    const note = session.kind === 'aggregated_schedule' ? '分段交易，含休市间隔' : `起于${relative(session.start_utc)}，止于${relative(session.end_utc)}`;
+    return `${prefix}${range}（${note}）`;
   }
 
   class ContractChart {
     constructor(container, options = {}) {
       this.container = container;
-      this.contract = resolveContract(options.contractId) || resolveContract('wti-202612');
+      this.contract = resolveContract(options.contractId) || resolveContract('wti-main');
       this.period = '1d';
       this.count = 60;
       this.offset = 0;
@@ -199,7 +201,7 @@
       const indicators = document.createElement('section');
       indicators.className = 'market-indicators';
       indicators.setAttribute('aria-label', '合约技术与持仓指标');
-      indicators.innerHTML = '<header class="indicator-heading"><h3>合约指标走势 <small>UTC+0</small></h3><button type="button" class="chart-refresh" data-indicators-refresh>更新指标</button></header><p class="indicator-status" role="status" hidden></p><dl class="indicator-rows"></dl>';
+      indicators.innerHTML = '<header class="indicator-heading"><h3>合约指标走势 <small>UTC+8</small></h3><button type="button" class="chart-refresh" data-indicators-refresh>更新指标</button></header><p class="indicator-status" role="status" hidden></p><dl class="indicator-rows"></dl>';
       this.container.querySelector('.market-panel').append(indicators);
       this.indicatorNode = indicators;
       this.renderIndicators();
@@ -351,7 +353,7 @@
         const response = await fetch(`/api/market/${encodeURIComponent(this.contract.id)}?${query}`, {signal:controller.signal,headers:{Accept:'application/json'}});
         const payload = await response.json();
         if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : `行情请求失败（${response.status}）`);
-        if (!Array.isArray(payload.bars) || !payload.bars.length) throw new Error('来源没有返回该月份合约的有效行情。');
+        if (!Array.isArray(payload.bars) || !payload.bars.length) throw new Error('来源没有返回该主连的有效行情。');
         if (payload.contract?.id !== this.contract.id || payload.period !== base) throw new Error('行情合约或周期与请求不一致，已停止展示。');
         if (this.destroyed || version !== this.requestVersion) return;
         this.data[base] = payload.bars;
@@ -742,8 +744,8 @@
       const signed = value => value === null ? '—' : `${value >= 0 ? '+' : ''}${price(value)}`;
       const base = this.period === '1h' ? '1h' : '1d';
       const payload = this.payloads[base];
-      this.container.querySelector('.market-contract-title').textContent = `${this.contract.family.label} · ${this.contract.code}`;
-      this.container.querySelector('.market-meta').textContent = `${this.contract.exchange} · ${this.contract.label} · ${this.contract.unit} · UTC+0`;
+      this.container.querySelector('.market-contract-title').textContent = `${this.contract.name} · ${this.contract.code}`;
+      this.container.querySelector('.market-meta').textContent = `${this.contract.exchange} · ${this.contract.label} · ${this.contract.unit} · UTC+8`;
       this.container.querySelector('.quote-price').textContent = price(last?.close);
       const changeNode = this.container.querySelector('.quote-change');
       changeNode.className = `quote-change ${change === null ? '' : change >= 0 ? 'up' : 'down'}`;
@@ -755,7 +757,7 @@
         const url = payload.source?.url || '';
         const link = /^https?:\/\//i.test(url) ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(name)}</a>` : escapeHTML(name);
         const notes = (payload.notes || []).filter(note => !/已跳过.*槽位|重复时间槽/.test(note)).join('；');
-        source.innerHTML = `来源 ${link} · 历史起点 ${escapeHTML(payload.history_coverage?.available_start || this.bars()[0]?.trading_date || "—")} · 行情截至 ${escapeHTML(asOfLabel(payload.data_as_of,base))} · 抓取 ${escapeHTML(fetchedLabel(payload.fetched_at))} UTC+0${payload.cache?.stale ? ' · 来源暂不可用，显示上次成功缓存' : ''}${notes ? `<small>${escapeHTML(notes)}</small>` : ''}`;
+        source.innerHTML = `来源 ${link} · 历史起点 ${escapeHTML(payload.history_coverage?.available_start || this.bars()[0]?.trading_date || "—")} · 行情截至 ${escapeHTML(asOfLabel(payload.data_as_of,base))} · 抓取 ${escapeHTML(fetchedLabel(payload.fetched_at))} UTC+8${payload.cache?.stale ? ' · 来源暂不可用，显示上次成功缓存' : ''}${notes ? `<small>${escapeHTML(window.OilTime.text(notes))}</small>` : ''}`;
       } else source.textContent = this.error ? '本合约暂未取得可展示的真实行情。' : '正在连接行情来源';
       this.container.querySelectorAll('[data-period]').forEach(button => {
         const active = button.dataset.period === this.period;
@@ -768,12 +770,12 @@
       const refresh = this.container.querySelector('.chart-refresh');
       refresh.disabled = this.loading;
       refresh.textContent = this.loading ? '抓取中…' : '更新行情';
-      this.canvas.setAttribute('aria-label',`${this.contract.code} ${PERIOD_LABELS[this.period]} 真实行情K线与成交量，时间为UTC+0。左右方向键查看K线，加减键缩放。`);
+      this.canvas.setAttribute('aria-label',`${this.contract.code} ${PERIOD_LABELS[this.period]} 真实行情K线与成交量，时间为UTC+8。左右方向键查看K线，加减键缩放。`);
     }
     updateReadout(bar) {
       if (!bar) { this.readout.textContent = this.loading ? '正在读取行情' : '暂无K线数据'; return; }
       const dayLabel = bar.trading_date || dateLabel(bar.time, this.period, true);
-      const timeLabel = this.period === '1h' ? `${dateLabel(bar.time, this.period, true)} UTC+0` : `${this.period === '1d' ? '交易日' : `${PERIOD_LABELS[this.period]}起始交易日`} ${dayLabel}`;
+      const timeLabel = this.period === '1h' ? `${dateLabel(bar.time, this.period, true)} UTC+8` : `${this.period === '1d' ? '交易日' : `${PERIOD_LABELS[this.period]}起始交易日`} ${dayLabel}`;
       const session = this.period === '1h' ? '' : `<span class="chart-session-readout">${escapeHTML(sessionText(bar.session, this.period === '1d' ? 'daily' : 'aggregate'))}</span>`;
       this.readout.innerHTML = `<span class="chart-bar-date">${escapeHTML(timeLabel)}</span><span>开<b>${price(bar.open)}</b></span><span>高<b>${price(bar.high)}</b></span><span>低<b>${price(bar.low)}</b></span><span>收<b>${price(bar.close)}</b></span><span>量<b>${volume(bar.volume)}</b></span>${session}`;
     }
@@ -790,7 +792,7 @@
       this.requestDraw();
     }
     showTooltip(bar,x,y) {
-      const timeLabel = this.period === '1h' ? `${dateLabel(bar.time, this.period, true)} UTC+0` : bar.trading_date || dateLabel(bar.time, this.period, true);
+      const timeLabel = this.period === '1h' ? `${dateLabel(bar.time, this.period, true)} UTC+8` : bar.trading_date || dateLabel(bar.time, this.period, true);
       this.tooltip.innerHTML = [[this.period === '1h' ? '时间' : this.period === '1d' ? '交易日' : '起始交易日',timeLabel],['开盘',price(bar.open)],['最高',price(bar.high)],['最低',price(bar.low)],['收盘',price(bar.close)],['成交量',`${volume(bar.volume)} 手`]].map(([label,value]) => `<div><span>${label}</span><strong>${escapeHTML(value)}</strong></div>`).join('') + (this.period === '1h' ? '' : `<p class="chart-session-time">${escapeHTML(sessionText(bar.session, this.period === '1d' ? 'daily' : 'aggregate'))}</p>`);
       this.tooltip.hidden = false;
       const width = this.tooltip.offsetWidth || 190;
@@ -939,6 +941,7 @@
 
   global.OilContracts = {
     families,
+    configureCatalog,
     resolveContract,
     aggregateBars,
     mount(container, options) {

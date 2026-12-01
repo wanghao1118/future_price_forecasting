@@ -291,7 +291,9 @@ class MarketIndicators:
         as_of = latest["trading_date"]
         source = _source(payload.get("source"))
         rows = []
-        notes = ["按具体月份合约日线计算；切换小时、周、月K不改变统计周期。",
+        continuous = contract.get("series_type") == "dominant_continuous"
+        notes = [("按供应商未复权主连日线计算，保留换月跳空；周、月K不改变指标统计周期。" if continuous else
+                  "按具体月份合约日线计算；切换小时、周、月K不改变统计周期。"),
                  "采用供应商最新日K；最新交易日可能尚未收盘，数据日期逐项列示。"]
         if payload.get("cache", {}).get("stale"):
             notes.append("行情来源刷新失败，价格、成交量及日线持仓指标使用上次成功缓存。")
@@ -353,7 +355,7 @@ class MarketIndicators:
             row("price_volume", "量价关系", "数据不足", "需要相邻两个交易日的收盘价及成交量。", "unavailable")
 
         extra = {}
-        if self.supplemental is not None and not requested_range:
+        if self.supplemental is not None and not requested_range and not continuous:
             try:
                 extra = self.supplemental.get(contract, as_of=as_of, refresh=refresh) or {}
             except Exception as error:
@@ -529,7 +531,8 @@ class MarketIndicators:
         dates = [bar["trading_date"] for bar in selected]
         notes = []
         report = {}
-        if dates and self.supplemental is not None and hasattr(self.supplemental, "get_history"):
+        if (dates and self.supplemental is not None and hasattr(self.supplemental, "get_history")
+                and payload["contract"].get("series_type") != "dominant_continuous"):
             try:
                 kwargs = {"dates": dates, "refresh": refresh}
                 if requested_range:

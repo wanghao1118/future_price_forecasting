@@ -1,4 +1,4 @@
-"""Keep the oil workbench running in the current user's session.
+"""Keep Future Signal running in the current user's session.
 
 Run detached from an authorized terminal; this does not install a login service.
 Only one supervisor may run for this workspace. Logs never include environment
@@ -38,15 +38,18 @@ def main():
         restart_at = {}
         terminated_children = set()
         child_specs = {
-            "oil": ([sys.executable, "-u", "-m", "newsdesk.server", "--port", "8765"], STATE / "server.pid"),
+            "Future Signal": ([sys.executable, "-u", "-m", "newsdesk.server", "--port", "8765"], STATE / "server.pid"),
+            "Indicator Search": ([sys.executable, "-u", "-m", "newsdesk.indicator_gateway"], STATE / "indicator-gateway-worker.pid"),
         }
 
         def launch(name, command, pid_path):
             try:
-                child = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL)
+                child_env = os.environ.copy()
+                child_env["FUTURE_SIGNAL_SUPERVISED"] = "1"
+                child = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, env=child_env)
             except OSError as error:
-                print("{} server could not start: {}. Retrying in 5 seconds.".format(name, error), flush=True)
-                restart_at[name] = time.monotonic() + 5
+                print("{} server could not start: {}. Retrying in 1 second.".format(name, error), flush=True)
+                restart_at[name] = time.monotonic() + 1
                 return
             children[name] = child
             pid_path.write_text(str(child.pid))
@@ -82,13 +85,17 @@ def main():
                     children.pop(name, None)
                     pid_path.unlink(missing_ok=True)
                     if not stop.is_set():
-                        print("{} server exited with code {}; restarting in 5 seconds.".format(name, code), flush=True)
-                        restart_at[name] = now + 5
+                        print("{} server exited with code {}; restarting in 1 second.".format(name, code), flush=True)
+                        restart_at[name] = now + 1
                 stop.wait(0.5)
         finally:
             for name, child in list(children.items()):
                 terminate_child(name, child)
-                child.wait()
+                try:
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
                 child_specs[name][1].unlink(missing_ok=True)
             for _, pid_path in child_specs.values():
                 pid_path.unlink(missing_ok=True)

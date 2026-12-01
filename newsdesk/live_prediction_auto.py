@@ -248,6 +248,9 @@ class AutomaticLivePredictions:
         self._error = None
 
     def start(self):
+        from newsdesk.evaluation_control import evaluations_paused
+        if evaluations_paused(self.root):
+            return
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
@@ -255,6 +258,9 @@ class AutomaticLivePredictions:
         self._thread.start()
 
     def notify(self):
+        from newsdesk.evaluation_control import evaluations_paused
+        if evaluations_paused(self.root):
+            return {"status": "paused", "experiment_id": "Exp01"}
         self._wake.set()
         return {"status": "scheduled", "experiment_id": "Exp01"}
 
@@ -267,15 +273,20 @@ class AutomaticLivePredictions:
         # server restart. They still enforce both submission and lock deadlines.
 
     def snapshot(self):
+        from newsdesk.evaluation_control import evaluations_paused
         try:
             state = _state(self.root)
         except (OSError, ValueError):
             state = {"status": "failed", "jobs": {}}
-        return {**state, "enabled": True, "experiment_id": "Exp01", "error": self._error,
+        paused = evaluations_paused(self.root)
+        return {**state, **({"status": "paused"} if paused else {}), "enabled": not paused, "experiment_id": "Exp01", "error": self._error,
                 "worker_running": ((self._process is not None and self._process.poll() is None)
                                    or dispatcher_running(self.root))}
 
     def check(self):
+        from newsdesk.evaluation_control import evaluations_paused
+        if evaluations_paused(self.root):
+            return
         if self._process is not None and self._process.poll() is None:
             return
         if dispatcher_running(self.root):

@@ -1,0 +1,12 @@
+{
+  "source_url": "https://www.bls.gov/schedule/2026/home.htm",
+  "verified_at": "2026-11-26T15:08:00+08:00",
+  "timezone": "America/New_York",
+  "time": "08:30",
+  "historical_first_publication_verified": false,
+  "dates": {
+    "CPI": ["2026-01-13", "2026-02-13", "2026-03-11", "2026-04-10", "2026-05-12", "2026-06-10", "2026-07-14", "2026-08-12", "2026-09-11", "2026-10-14", "2026-11-10", "2026-12-10"],
+    "NFP": ["2026-01-09", "2026-02-11", "2026-03-06", "2026-04-03", "2026-05-08", "2026-06-05", "2026-07-02", "2026-08-07", "2026-09-04", "2026-10-02", "2026-11-06", "2026-12-04"]
+  },
+  "note": "Dates and 08:30 Eastern Time transcribed from the official current 2026 schedule accessed through web retrieval. Includes the rescheduled February releases. This is a current schedule snapshot, not a point-in-time vintage."
+}

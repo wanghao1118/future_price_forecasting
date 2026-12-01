@@ -10,6 +10,7 @@ function harness(items) {
   const root={querySelectorAll(selector){return selector==='[data-live-question-details]'?buttons:[];}};
   const context={window:{},document:{querySelectorAll(){return [];},querySelector(){return null;}}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   vm.runInContext(source.replace('global.OilResearch =',`global.questionDetailsTest={
     configure(config,payload,items,element){options=config;data=payload;root=element;
       view={section:'benchmark',subsection:'SC',mode:'live'};questionCache.set(questionKey(),items);},
@@ -51,33 +52,33 @@ export async function testLiveQuestionDetailsUI() {
   const labels=[...markup.matchAll(/<dt\b[^>]*>(.*?)<\/dt>/g)].map(([,label])=>label);
   assert.deepEqual(labels,['已知时间','预测时间','事件截止','题目']);
   const eventField=value=>value.match(/<dt\b[^>]*>事件截止<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/)[1];
-  assert.ok(eventField(markup).includes('2026-11-03 07:00 UTC+0'));
+  assert.ok(eventField(markup).includes('2026-11-03 15:00 UTC+8'));
   assert.ok(!markup.includes('<script>') && markup.includes('&lt;script&gt;不得执行&lt;/script&gt;'));
   for(const removed of ['冻结版本','查看发布记录','首次有效发布','交易所依据','交易所时段','qa-frozen-version-sentinel',
-    'qa-hidden-version','sc-hidden-revision','2026-11-03 08:34','提交截止'])assert.ok(!markup.includes(removed),`The detail dialog excludes ${removed}`);
-  assert.ok(markup.includes('UTC+0'));
-  for(const point of ['2026-11-02 13:00','2026-11-02 18:30','2026-11-03 01:00','2026-11-03 02:15',
-    '2026-11-03 02:30','2026-11-03 03:30','2026-11-03 05:30','2026-11-03 07:00',
-    '2026-11-03 13:00','2026-11-04 07:00'])assert.ok(markup.includes(point),`SC segment endpoint ${point} remains inspectable`);
-  assert.ok(!markup.includes('2026-11-03 12:30'),'The event cutoff is not silently replaced by the submission cutoff');
+    'qa-hidden-version','sc-hidden-revision','2026-11-03 16:34','提交截止'])assert.ok(!markup.includes(removed),`The detail dialog excludes ${removed}`);
+  assert.ok(markup.includes('UTC+8'));
+  for(const point of ['2026-11-02 21:00','2026-11-03 02:30','2026-11-03 09:00','2026-11-03 10:15',
+    '2026-11-03 10:30','2026-11-03 11:30','2026-11-03 13:30','2026-11-03 15:00',
+    '2026-11-03 21:00','2026-11-04 15:00'])assert.ok(markup.includes(point),`SC segment endpoint ${point} remains inspectable`);
+  assert.ok(!markup.includes('2026-11-03 20:30'),'The event cutoff is not silently replaced by the submission cutoff');
 
   const historical=structuredClone(item);
   historical.display_time_windows=historical.time_windows;delete historical.time_windows;
   const historicalMarkup=test.markup(historical);
-  assert.ok(historicalMarkup.includes('2026-11-02 18:30') && historicalMarkup.includes('2026-11-04 07:00'),
+  assert.ok(historicalMarkup.includes('2026-11-03 02:30') && historicalMarkup.includes('2026-11-04 15:00'),
     'Historical display-only trading windows preserve their saved actual segment endpoints');
   assert.ok(eventField(historicalMarkup).includes('待核实'),'Display-only annotations cannot invent an original event cutoff');
   const unzoned=structuredClone(item);
   unzoned.time_windows.information_cutoff_utc='2026-11-03T07:00:00';
   const unzonedMarkup=test.markup(unzoned);
-  assert.ok(!unzonedMarkup.includes('2026-11-03 12:30'),'An unverifiable event timestamp must never borrow the submit cutoff');
+  assert.ok(!unzonedMarkup.includes('2026-11-03 20:30'),'An unverifiable event timestamp must never borrow the submit cutoff');
   assert.ok(eventField(unzonedMarkup).includes('待核实'));
   const offset=structuredClone(item);
   offset.time_windows.known.segments[0].start_utc='2026-11-02T21:00:00+08:00';
   offset.time_windows.information_cutoff_utc='2026-11-03T15:00:00+08:00';
   const converted=test.markup(offset);
-  assert.ok(converted.includes('2026-11-02 13:00') && eventField(converted).includes('2026-11-03 07:00 UTC+0'),
-    'Explicit source offsets are converted to UTC without using the computer timezone');
+  assert.ok(converted.includes('2026-11-02 21:00') && eventField(converted).includes('2026-11-03 15:00 UTC+8'),
+    'Explicit source offsets are converted to UTC+8 without using the computer timezone');
 
   await test.click({...item,dataset_id:'wrong-dataset'});
   assert.equal(test.opened,false,'The detail button binds both dataset and case, not just the displayed case ID');

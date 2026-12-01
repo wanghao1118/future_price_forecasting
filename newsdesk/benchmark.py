@@ -270,14 +270,15 @@ def _outcome(current, target):
             "close": target["close"], "target_date": target["trading_date"]}
 
 
-def _backtest_v2_pairs(snapshot, family):
+def _backtest_v2_pairs(snapshot, family, date_range=None):
     """Select every verified pair in the current range without bridging gaps.
 
     Filtering occurs on both sides of the original adjacent-observation pair.
     A pair crossing the range boundary is excluded; the August/September
     boundary inside the range remains eligible. There is no fixed pair quota.
     """
-    start, end = BACKTEST_V2_DATE_RANGE["start"], BACKTEST_V2_DATE_RANGE["end"]
+    bounds = date_range or BACKTEST_V2_DATE_RANGE
+    start, end = bounds["start"], bounds["end"]
     ordered = snapshot["ordered"]
     in_range = [(day, bar) for day, bar in ordered if start <= day <= end]
     candidates = [((left_day, left), (right_day, right))
@@ -386,7 +387,7 @@ class BenchmarkStore:
                 # Preserve supplier availability/revision instants for the
                 # retrieval gate. The chart's date/epoch anchor is not one.
                 ordered[day.isoformat()].update({key: copy.deepcopy(row[key]) for key in
-                    ("available_at", "timestamp", "source_modified_at", "article_modified_at", "modified_at")
+                    ("available_at", "timestamp", "source_modified_at", "article_modified_at", "modified_at", "trading_date_normalization")
                     if key in row})
         ordered = [(day, ordered[day]) for day in sorted(ordered)]
         gaps = [{"input_date": left, "next_observed_date": right, "reason": "data_gap_unverified",
@@ -468,6 +469,8 @@ class BenchmarkStore:
             questions, labels, sources, fingerprints, families = [], {}, {}, {}, []
             expected = None if bounded else days if mode == "backtest" else 1
             for family, name, exchange, currency, unit, _ in FAMILY_SPECS:
+                if family not in FAMILIES:
+                    continue
                 snapshot = snapshots.get(family)
                 info = {"id": family.lower() + "-main", "code": snapshot["contract"]["code"] if snapshot else family + " 主连",
                         "count": 0, "expected_count": expected, "series_type": "dominant_continuous"}

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 export function testExperimentUI() {
   const source=fs.readFileSync(new URL('../static/benchmark.js',import.meta.url),'utf8');
   const context={window:{}};vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   vm.runInContext(source.replace('global.OilResearch =',`global.experimentTest=(payload,subsection,selection='',experiment='',predictions=[])=>{
     data=payload;view={section:'leaderboard',subsection,mode:'backtest'};selectedRun=selection;overviewExperimentIds=Array.isArray(experiment)?experiment:experiment?[experiment]:[];
     predictions.forEach(run=>overviewPredictions.set(run.run_id,{cases:run.cases}));

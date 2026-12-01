@@ -9,7 +9,7 @@ import json
 
 FIELDS = ('origin_name', 'origin_evidence', 'origin_method')
 REVIEW_VERSION = 'issuer-semantic-v2-analysis-account'
-ACCOUNT_ORIGIN_POLICY = '''自媒体分析采用账号来源口径：账号发布的分析、观点或评论，origin_name 填实际发布该内容的自媒体账号名称；明确的个人账号名可以包含个人姓名，不要求追溯其引用材料的最初机构。必须用 title/body 中可逐字核对的作者、账号署名或发布归属证明该账号发布了本篇内容；仅被提及的人名、账号名不能当来源，也不能把承载平台名称当成作者账号。例如钛媒体上“市值观察”发布的分析，来源为市值观察；36氪上“远川科技评论”发布的分析，来源为远川科技评论。分析引用 EIA 数据或高盛观点，不因此将整篇分析归给 EIA 或高盛。普通新闻转述高盛发布一份报告，来源仍为高盛。这一规则不放宽原油相关性、正文证据或十类分类要求。'''
+ACCOUNT_ORIGIN_POLICY = '''自媒体分析采用账号来源口径：账号发布的分析、观点或评论，origin_name 填实际发布该内容的自媒体账号名称；明确的个人账号名可以包含个人姓名，不要求追溯其引用材料的最初机构。必须用 title/body 中可逐字核对的作者、账号署名或发布归属证明该账号发布了本篇内容；仅被提及的人名、账号名不能当来源，也不能把承载平台名称当成作者账号。例如钛媒体上“市值观察”发布的分析，来源为市值观察；36氪上“远川科技评论”发布的分析，来源为远川科技评论。分析引用 EIA 数据或高盛观点，不因此将整篇分析归给 EIA 或高盛。普通新闻转述高盛发布一份报告，来源仍为高盛。这一规则不放宽研究相关性、正文证据或十类分类要求。'''
 STATUSES = ('identified', 'unresolved', 'multiple_sources', 'not_applicable')
 REVIEW_FIELDS = (*FIELDS, 'origin_status', 'origin_reason', 'origin_reviewed_at', 'origin_review_version', 'origin_content_hash')
 DIRECT_PUBLISHERS = {'institution_18', 'institution_45', 'institution_46', 'institution_51', 'goldman_sachs', 'zijin_mining'}

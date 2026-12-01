@@ -1,0 +1,2 @@
+# Required only to read the NY Fed's official binary XLS daily ACM workbook.
+xlrd==2.0.1

@@ -238,13 +238,13 @@ def run_futures_update(market_data, benchmarks, evaluations=None, on_live_publis
         try:
             month = month_future.result()
             if not isinstance(month, dict) or month.get("status") not in {"success", "partial", "failed"}:
-                raise RuntimeError("月份行情更新未返回有效报告")
+                raise RuntimeError("合约行情更新未返回有效报告")
         except Exception as error:
             month = {"status": "failed", "error": _message(error)}
         if month["status"] != "success":
             detail = month.get("error") or "；".join(str(item.get("error") or "刷新失败")
-                for item in month.get("failures", [])[:3]) or "部分或全部月份行情未更新"
-            errors.append("月份行情：" + detail)
+                for item in month.get("failures", [])[:3]) or "部分或全部合约行情未更新"
+            errors.append("合约行情：" + detail)
         try:
             continuous, live, settlement = live_future.result()
         except Exception as error:

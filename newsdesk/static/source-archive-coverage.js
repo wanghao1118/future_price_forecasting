@@ -13,7 +13,7 @@ function render(){
 }
 fetch('/api/source-coverage').then(r=>{if(!r.ok)throw new Error('覆盖清单暂时无法读取');return r.json()}).then(data=>{
  report=data;
- const checked=new Date(data.checked_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+ const checked=window.OilTime.format(data.checked_at, true);
  document.querySelector('#intro').textContent=`依据 ${data.workbook} · ${data.source_sheet} ${data.source_range}。当前 ${data.visible_news_count.toLocaleString()} 条可见新闻中，${data.rated_news_count.toLocaleString()} 条匹配到原始发布机构档位。核对时间 ${checked}（北京时间）。`;
  document.querySelector('#summary').innerHTML=['已有新闻','已接入，暂无有效入库','未覆盖'].map(label=>`<div><strong>${data.counts[label]||0}</strong>${escapeHTML(label)}</div>`).join('');render();
  for(const id of ['query','coverage','level'])document.getElementById(id).addEventListener('input',render);

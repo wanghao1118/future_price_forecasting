@@ -1,6 +1,7 @@
 """Local research API validation without network or model calls."""
 
 import json
+from contextlib import ExitStack
 from pathlib import Path
 import tempfile
 import threading
@@ -13,6 +14,183 @@ from newsdesk.server import create_server
 
 
 class ResearchAPITest(unittest.TestCase):
+    def test_strategy_free_api_accepts_no_file_and_keeps_execution_settings(self):
+        (self.server.evaluations.root / 'pause.json').write_text(json.dumps({'paused': True}))
+        payload = dict(name='strategy ablation', submitter='fixture', models=['deepseek-v4-pro'],
+                       mcp=['neodata-local-search'], environment='env-v4', bmk=['backtestingv6'],
+                       strategy_enabled=False, dispatch_group='fixture-batch', dispatch_limit=4,
+                       generation_overrides=dict(max_output_tokens=32768, timeout=660, gateway_timeout=600),
+                       retry_scope_by_progress=True)
+        status, result = self.request('/api/trading-return/experiments', payload)
+        self.assertEqual(status, 201)
+        self.assertFalse(result['strategy_enabled'])
+        self.assertIsNone(result['strategy_path'])
+        self.assertEqual(result['generation_overrides'], payload['generation_overrides'])
+        self.assertEqual(result['dispatch_limit'], 4)
+        for invalid in [dict(strategy_enabled=True), dict(strategy_enabled='false'),
+                        dict(strategy_doc=dict(filename='leak.md', content='unwanted strategy')),
+                        dict(dispatch_limit=13), dict(generation_overrides=dict(model='another-model'))]:
+            self.assertEqual(self.request('/api/trading-return/experiments', dict(payload, **invalid))[0], 400)
+
+    def test_indicator_mcp_routes_temporal_inputs_and_rejects_extra_fields(self):
+        payload = dict(server='indicator-search', indicator_name='G1 美元指数', start_date='2026-11-16',
+                       end_date='2026-11-20', data_cutoff='2026-11-26T08:00:00Z', limit=5)
+        expected = dict(status='no_results', rows=[], returned_count=0)
+        with patch('newsdesk.indicator_search.IndicatorSearch.call', return_value=expected) as call:
+            status, result = self.request('/api/trading-return/mcp-test', payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(result, expected)
+        self.assertEqual(call.call_args.args[0], {k:v for k,v in payload.items() if k != 'server'})
+        self.assertEqual(self.request('/api/trading-return/mcp-test', dict(payload, question='unexpected'))[0], 400)
+        status, result = self.request('/api/trading-return')
+        row = next(item for item in result['mcp'] if item['id'] == 'indicator-search')
+        self.assertEqual(row['name'], 'indicator search')
+        self.assertTrue(row['experiment_selectable'])
+
+    def test_joint_news_mcp_api_routes_full_question_cutoff_and_keywords(self):
+        payload = {"server": "neodata-local-search", "question": "预测原油次日收盘价", "keywords": "原油 库存",
+                   "cutoff": "2026-11-19T15:00:00+08:00", "limit": 5}
+        with patch("newsdesk.joint_news_search.run_search", return_value={"status": "no_results", "results": []}) as run:
+            status, result = self.request('/api/trading-return/mcp-test', payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(result['results'], [])
+        self.assertEqual(run.call_args.args[:5], (payload['question'], payload['cutoff'], payload['keywords'], 5, 'all'))
+        self.assertIs(run.call_args.args[5], self.server.news_archive)
+
+    def test_user_pause_blocks_new_and_resumed_evaluations(self):
+        (self.server.evaluations.root / 'pause.json').write_text(json.dumps({'paused': True}))
+        for path in ['/api/evaluations',
+                     '/api/trading-return/experiments/exp-test/resume',
+                     '/api/trading-return/experiments/exp-test/restart', '/api/evaluations/test/settle']:
+            status, result = self.request(path, {})
+            self.assertEqual(status, 409)
+            self.assertIn('暂停', result['error'])
+
+    def test_paused_experiment_creation_saves_config_without_dispatch(self):
+        (self.server.evaluations.root / 'pause.json').write_text(json.dumps({'paused': True}))
+        payload = {'name': 'Env v3 DeepSeek backtest', 'submitter': 'fixture', 'models': ['deepseek-v4-pro'],
+                   'mcp': ['local-search'], 'environment': 'env-v3', 'bmk': ['backtesting-v1'],
+                   'strategy_doc': {'filename': 'strategy.md', 'content': '# Env v3 fixture strategy'}}
+        with patch.object(self.server.experiments, '_build_experiment') as build, \
+             patch.object(self.server.experiments, 'notify_live_published') as dispatch, \
+             patch.object(self.server.evaluations, 'start') as evaluate:
+            status, created = self.request('/api/trading-return/experiments', payload)
+            self.assertEqual(status, 201)
+            self.assertEqual(created['status'], 'paused')
+            self.assertFalse(created['live_enabled'])
+            self.assertEqual(created['codex']['status'], 'paused')
+            self.assertEqual(created['environment'], 'env-v3')
+            self.assertEqual(created['evaluation_runs']['backtesting-v1'], [])
+            build.assert_not_called()
+            dispatch.assert_not_called()
+            evaluate.assert_not_called()
+        persisted = json.loads((self.server.experiments.root / created['id'] / 'config.json').read_text())
+        self.assertEqual(persisted['models'], ['deepseek-v4-pro'])
+        self.assertEqual(persisted['bmk'], ['backtesting-v1'])
+        status, detail = self.request('/api/trading-return/experiments/' + created['id'])
+        self.assertEqual(status, 200)
+        self.assertEqual(detail['experiment']['status'], 'paused')
+        self.assertEqual(detail['runs'], [])
+
+    def test_paused_v4_experiment_configuration_keeps_selected_environment_without_dispatch(self):
+        (self.server.evaluations.root / 'pause.json').write_text(json.dumps({'paused': True}))
+        payload = {'name':'Env v4 fixture','submitter':'fixture','models':['deepseek-v4-pro'],
+                   'mcp':['local-search'],'environment':'env-v4','bmk':['backtestingv6'],
+                   'strategy_doc':{'filename':'strategy.md','content':'# v4 fixture'}}
+        with patch.object(self.server.experiments,'_build_experiment') as build, \
+             patch.object(self.server.evaluations,'start') as start:
+            status, created = self.request('/api/trading-return/experiments',payload)
+            self.assertEqual(status,201)
+            self.assertEqual(created['environment'],'env-v4')
+            self.assertEqual(created['status'],'paused')
+            build.assert_not_called()
+            start.assert_not_called()
+
+    def test_env_catalog_two_agents_examples_and_retired_tests(self):
+        status, result = self.request('/api/trading-return')
+        self.assertEqual(status, 200)
+        self.assertEqual([env['id'] for env in result['environments']], ['env-v1', 'env-v2', 'env-v3', 'env-v4', 'env-v5'])
+        for env in result['environments']:
+            self.assertEqual(len(env['agents']), 3 if env['id'] in ('env-v2', 'env-v3', 'env-v4', 'env-v5') else 2)
+            self.assertIn('今日行情：', env['question_example']['generated_question'])
+            self.assertTrue(env['dependency_description'])
+        for path in ('/api/trading-return/env-test', '/api/trading-return/evaluator-test'):
+            status, result = self.request(path, {})
+            self.assertEqual(status, 410)
+            self.assertIn('已移除', result['error'])
+
+    def test_trading_return_bmk_template_and_utc8_download(self):
+        from copy import deepcopy
+        from newsdesk.tests.test_bmk_templates import sample
+        from newsdesk.timezones import canonical_digest
+        question = sample()
+        original = deepcopy(question)
+        for mode in ['backtest', 'live']:
+            with ExitStack() as stack:
+                if mode == 'backtest':
+                    read = stack.enter_context(patch('newsdesk.family_backtesting.questions', return_value=[question]))
+                    stack.enter_context(patch('newsdesk.family_backtesting.summary', return_value={'total_questions': 1}))
+                else:
+                    read = stack.enter_context(patch.object(self.server.trading_return_benchmarks[mode], 'live_history_questions', return_value=[question]))
+                status, data = self.request('/api/trading-return/bmk/questions?mode=' + mode + '&download=1')
+                self.assertEqual(status, 200)
+                self.assertEqual(data['total'], 1)
+                self.assertEqual(data['items'][0]['question'].splitlines()[1:], ['截止时间：{}', '补充信息：{}', '要求输出：{}'])
+                self.assertTrue(data['items'][0]['answer'].startswith('次日行情：'))
+                self.assertEqual(data['items'][0]['time_windows']['information_cutoff_utc'], '2026-11-03T15:00:00+08:00')
+                self.assertEqual(data['_export']['payload_sha256'], canonical_digest({k: v for k, v in data.items() if k != '_export'}))
+                if mode == 'backtest':
+                    read.assert_called_once_with(self.server.trading_return_benchmarks[mode], 'backtesting-v1', None)
+                else:
+                    read.assert_called_once_with(family=None)
+        self.assertEqual(question, original)
+        for query in ['mode=invalid', 'mode=live&mode=backtest', 'family=unknown', 'download=2']:
+            self.assertEqual(self.request('/api/trading-return/bmk/questions?' + query)[0], 400)
+
+    def test_sc_only_backtesting_v2_bmk_route(self):
+        from newsdesk.tests.test_bmk_templates import sample
+        with patch('newsdesk.sc_backtesting.questions', return_value=[sample()]) as read, \
+             patch('newsdesk.sc_backtesting.summary', return_value={'total_questions': 30, 'parent_dataset_id': 'fixture'}):
+            status, data = self.request('/api/trading-return/bmk/questions?mode=backtest&bmk=backtesting-v2')
+            self.assertEqual(status, 200)
+            self.assertEqual(data['bmk_id'], 'backtesting-v2')
+            self.assertEqual(data['summary']['parent_dataset_id'], 'fixture')
+            read.assert_called_once_with(self.server.trading_return_benchmarks['backtest'], None)
+        for query in ('mode=live&bmk=backtesting-v2', 'bmk=unknown', 'bmk=backtesting-v2&bmk=backtesting-v1'):
+            self.assertEqual(self.request('/api/trading-return/bmk/questions?' + query)[0], 400)
+
+    def test_wti_v1_and_brent_v3_routes_use_exact_single_market_datasets(self):
+        from newsdesk.tests.test_benchmark import FakeContinuous
+        reader = self.server.trading_return_benchmarks['backtest']
+        reader.continuous_market = FakeContinuous()
+        reader.build(days=5)
+        for bmk_id, family in [('backtesting-v1', 'WTI'), ('backtestingv3', 'Brent')]:
+            status, data = self.request('/api/trading-return/bmk/questions?bmk=' + bmk_id)
+            self.assertEqual(status, 200)
+            self.assertEqual({q['family'] for q in data['items']}, {family})
+            self.assertEqual(data['summary']['total_questions'], 5)
+            self.assertEqual(data['bmk_id'], bmk_id)
+        self.assertEqual(self.request('/api/trading-return/bmk/questions?mode=live&bmk=backtestingv3')[0], 400)
+
+    def test_date_range_bmk_routes_and_download(self):
+        from newsdesk.range_backtesting import build
+        from newsdesk.tests.test_range_backtesting import RangeMarket
+        reader = self.server.trading_return_benchmarks['backtest']
+        reader.continuous_market = RangeMarket()
+        for key, family in [('backtestingv4', 'SC'), ('backtestingv5', 'AU'), ('backtestingv6', 'GC')]:
+            build(reader, key)
+            status, data = self.request('/api/trading-return/bmk/questions?mode=backtest&bmk=' + key + '&family=' + family + '&download=1')
+            self.assertEqual(status, 200)
+            self.assertEqual(data['bmk_id'], key)
+            self.assertTrue(data['items'])
+            self.assertEqual({q['family'] for q in data['items']}, {family})
+            self.assertEqual(data['summary']['date_range']['end'], '2026-11-24' if family == 'SC' else '2026-09-30')
+            self.assertIn('截止时间：{}', data['items'][0]['question'])
+            self.assertTrue(data['items'][0]['answer'].startswith('次日行情：'))
+        for query in ('mode=live&bmk=backtestingv4', 'mode=live&bmk=backtestingv5',
+                      'bmk=backtestingv5&bmk=backtestingv4', 'family=AU'):
+            self.assertEqual(self.request('/api/trading-return/bmk/questions?' + query)[0], 400)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.server = create_server(port=0, database=Path(self.temp.name) / "news.sqlite3", seed_demo=False)
@@ -170,7 +348,9 @@ class ResearchAPITest(unittest.TestCase):
             self.assertEqual(self.request("/api/evaluations/test-run/cases/case-1/trace"), (200, transcript))
             trace.assert_called_once_with("test-run", "case-1")
             with urlopen(self.base + "/api/evaluations/test-run/cases/case-1/trace?download=1", timeout=5) as response:
-                self.assertEqual(json.load(response), transcript)
+                exported = json.load(response)
+                self.assertEqual({k: v for k, v in exported.items() if k != '_export'}, transcript)
+                self.assertEqual(exported['_export']['timezone'], 'UTC+8')
                 self.assertIn('attachment; filename="env01-case-1-trace.json"', response.headers["Content-Disposition"])
 
     def test_case_trace_rejects_missing_and_malformed_identifiers(self):

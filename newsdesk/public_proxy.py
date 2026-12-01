@@ -15,10 +15,11 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 
 STATIC_PATHS = {
-    "/", "/index.html", "/favicon.svg", "/styles.css", "/app.js", "/contracts.js",
+    "/", "/index.html", "/favicon.svg", "/styles.css", "/time.js", "/app.js", "/contracts.js",
     "/benchmark.js", "/news-factor.js", "/source-maintenance.js", "/source-coverage.js",
     "/source-archive-coverage.js", "/source-coverage.html", "/source-archive-coverage.html",
-    "/trading-return.js",
+    "/trading-return.js", "/trading-rules-v0.2.html", "/macro-indicators.js",
+    "/source-feasibility.json", "/source-feasibility.csv",
 }
 OIL_PREFIX = "/oil/"
 FUTUREX_PREFIX = "/futurex/"
@@ -29,16 +30,36 @@ ANALYSIS_SNAPSHOT = re.compile(r"snapshot\.[a-f0-9]{64}\.json")
 API_PATHS = {
     "/api/config", "/api/settings", "/api/research", "/api/source-coverage",
     "/api/sources/health", "/api/trading-return", "/api/trading-return/experiments",
-    "/api/trading-return/model-test", "/api/trading-return/env-test", "/api/trading-return/mcp-test",
+    "/api/trading-return/bmk/questions",
+    "/api/trading-return/model-test", "/api/trading-return/mcp-test",
     "/api/benchmark", "/api/benchmark/build", "/api/benchmark/questions", "/api/evaluations",
-    "/api/market/contracts", "/api/news", "/api/export",
+    "/api/market/contracts", "/api/indicators", "/api/indicators/dxy", "/api/news", "/api/export",
+    "/api/indicators/us10y_real", "/api/indicators/us10y",
+    "/api/indicators/g8",
+    "/api/indicators/acm_tp10", "/api/indicators/us30y", "/api/indicators/breakeven10y",
+    "/api/indicators/gpr", "/api/indicators/ofr_fsi", "/api/indicators/vix", "/api/indicators/spdr",
+    "/api/indicators/cn_gold_reserves", "/api/indicators/us_epu", "/api/indicators/cn_house_yoy",
+    "/api/indicators/usd_reserve_share", "/api/indicators/gold_reserve_share",
+    "/api/indicators/marshall_k", "/api/indicators/gold_physical_ratio",
+    "/api/indicators/sofr_iorb", "/api/indicators/gvz", "/api/indicators/cftc_gold_net",
+    "/api/indicators/comex_gold_stock", "/api/indicators/shfe_au_warrant", "/api/indicators/comex_basis",
+    "/api/indicators/fed_cycle", "/api/indicators/fed_total_assets", "/api/indicators/gold_ratios",
+    "/api/indicators/economic_calendar",
 }
 API_PATTERNS = (
-    re.compile(r"/api/market/(?:wti|brent|sc)-\d{6}(?:/indicators)?"),
+    re.compile(r"/api/market/(?:wti|brent|sc|au)-\d{6}(?:/indicators)?"),
+    re.compile(r"/api/market/(?:wti|brent|sc|au|gc)-main(?:/indicators)?"),
     re.compile(r"/api/news/[A-Za-z0-9_-]+"),
     re.compile(r"/api/evaluations/[A-Za-z0-9_-]+(?:/cases/[A-Za-z0-9_-]+/trace)?"),
     re.compile(r"/api/trading-return/experiments/[A-Za-z0-9_-]+"),
 )
+# The public entry is intentionally write-limited.  Experiment creation is
+# the one user-facing workflow that needs a request body (the browser reads a
+# Markdown file and sends it as JSON); lifecycle, benchmark, and source
+# mutation routes remain local-only.
+MUTATION_PATHS = {"/api/trading-return/experiments"}
+DELETE_EXPERIMENT = re.compile(r"/api/trading-return/experiments/exp-[a-f0-9]{12}")
+MAX_REQUEST_BYTES = 768 * 1024
 RESPONSE_HEADERS = {"content-type", "content-disposition", "cache-control", "last-modified", "etag", "x-content-type-options"}
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 MAX_JSON_RESPONSE_BYTES = 128 * 1024 * 1024
@@ -125,7 +146,33 @@ class ReadOnlyProxy(BaseHTTPRequestHandler):
             if parsed.scheme or parsed.netloc or parsed.fragment or not allowed_path(parsed.path):
                 self._json(404, {"error": "页面或只读接口不存在"})
                 return
-            if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length", "0") != "0":
+            target_path = oil_target(parsed.path) or parsed.path
+            write_request = (self.command == "POST" and target_path in MUTATION_PATHS
+                             or self.command == "DELETE" and DELETE_EXPERIMENT.fullmatch(target_path))
+            body = None
+            if write_request:
+                if self.headers.get("Transfer-Encoding"):
+                    self._json(400, {"error": "实验提交不接受分块请求"})
+                    return
+                content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                if content_type != "application/json" and not (self.command == 'DELETE' and self.headers.get('Content-Length', '0') == '0'):
+                    self._json(415, {"error": "实验提交需要 application/json 请求"})
+                    return
+                content_length = self.headers.get("Content-Length", '0' if self.command == 'DELETE' else None)
+                if content_length is None or not content_length.isdigit():
+                    self._json(411, {"error": "实验提交需要 Content-Length"})
+                    return
+                length = int(content_length)
+                if length > MAX_REQUEST_BYTES:
+                    self._json(413, {"error": "实验提交请求过大"})
+                    return
+                body = self.rfile.read(length)
+                if len(body) != length:
+                    self._json(400, {"error": "实验提交请求不完整"})
+                    return
+                if self.command == 'DELETE' and not body:
+                    body = b'{}'
+            elif self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length", "0") != "0":
                 self._json(400, {"error": "只读访问不接受请求正文"})
                 return
             # Public viewers can read cached/current market data. A refresh
@@ -162,11 +209,15 @@ class ReadOnlyProxy(BaseHTTPRequestHandler):
             return
         upstream = http.client.HTTPConnection("127.0.0.1", upstream_port, timeout=60)
         try:
-            upstream.request(self.command, target, headers={
+            request_headers = {
                 "Host": backend_host,
                 "Accept": self.headers.get("Accept", "*/*"),
                 "Connection": "close",
-            })
+            }
+            if write_request:
+                request_headers["Content-Type"] = "application/json"
+                request_headers["Content-Length"] = str(len(body))
+            upstream.request(self.command, target, body=body, headers=request_headers)
             response = upstream.getresponse()
             content_type = response.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
             is_json = content_type == "application/json" or content_type.endswith("+json")
@@ -213,12 +264,38 @@ class ReadOnlyProxy(BaseHTTPRequestHandler):
         self._forward()
 
     def _read_only(self):
-        self._json(405, {"error": "此访问入口仅支持查看；请在本机页面编辑或运行更新"}, {"Allow": "GET, HEAD"})
+        try:
+            path = urlsplit(self.path).path
+        except ValueError:
+            path = ""
+        target_path = oil_target(path) or path
+        allow = "GET, HEAD, POST" if target_path in MUTATION_PATHS else "GET, HEAD"
+        if DELETE_EXPERIMENT.fullmatch(target_path):
+            allow += ', DELETE'
+        self._json(405, {"error": "此访问入口仅支持查看；请在本机页面编辑或运行更新"}, {"Allow": allow})
 
-    do_POST = _read_only
+    def do_POST(self):
+        try:
+            path = urlsplit(self.path).path
+        except ValueError:
+            path = ""
+        target_path = oil_target(path) or path
+        if target_path in MUTATION_PATHS and allowed_path(path):
+            self._forward()
+        else:
+            self._read_only()
+
     do_PUT = _read_only
     do_PATCH = _read_only
-    do_DELETE = _read_only
+    def do_DELETE(self):
+        try:
+            path = urlsplit(self.path).path
+        except ValueError:
+            path = ''
+        if DELETE_EXPERIMENT.fullmatch(oil_target(path) or path) and allowed_path(path):
+            self._forward()
+        else:
+            self._read_only()
     do_OPTIONS = _read_only
     do_CONNECT = _read_only
     do_TRACE = _read_only

@@ -2,7 +2,7 @@
 (() => {
   const labels = {available:'可获取信息',requires_login:'需要登录会话',access_blocked:'访问受限',requires_access:'需要登录 / 访问受限',network_error:'请求失败',discovery_failed:'目录待修复',content_unavailable:'未取得正文',time_unverified:'时间未通过验证',no_qualified_items:'本轮无合格内容',unchecked:'尚未检测'};
   let data = null, timer = null, version = 0;
-  const stamp = value => value ? value.replace('T',' ').replace(/(?:\.\d+)?(?:Z|\+00:00)$/,' UTC+0') : '—';
+  const stamp = value => window.OilTime.format(value, true);
   function render() {
     if (state.modal !== 'source-maintenance' || !data) return;
     const query = $('#source-search').value.trim().toLowerCase(), filter = $('#source-state-filter').value, group = $('#source-group-filter').value;

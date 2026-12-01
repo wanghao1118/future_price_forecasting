@@ -209,6 +209,18 @@ class TradingSessionTests(unittest.TestCase):
         contract = {"familyId": "WTI", "code": "CL.1:NYM", "exchange": "NYMEX"}
         self.assertEqual(next_expected_trading_date(contract, "2026-09-04"), "2026-09-08")
 
+    def test_comex_metals_labor_day_uses_verified_combined_trade_date(self):
+        contract = dict(familyId='GC',code='GC00Y',exchange='COMEX')
+        result = continuous_daily_session(contract,'2026-09-08')
+        self.assertEqual(result['exchange'], 'COMEX')
+        self.assertEqual(result['calendar_status'], 'verified_2026')
+        self.assertEqual([(s['start_utc'],s['end_utc']) for s in result['segments']], [
+            ('2026-09-06T22:00:00Z','2026-09-07T18:30:00Z'),
+            ('2026-09-07T22:00:00Z','2026-09-08T21:00:00Z')])
+        self.assertIn('金属', ' '.join(result['notes']))
+        self.assertEqual(daily_session('GC','2026-09-07')['assigned_trading_date'], '2026-09-08')
+        self.assertEqual(next_expected_trading_date(contract,'2026-09-04'),'2026-09-08')
+
     def test_ice_labor_day_early_close_is_verified_and_september_eighth_remains_regular(self):
         contract = {"familyId": "Brent", "code": "IB.1:IEU", "exchange": "ICE"}
         seventh = continuous_daily_session(contract, "2026-09-07")

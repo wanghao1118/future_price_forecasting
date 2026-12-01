@@ -15,13 +15,18 @@ SOURCES = {
     "WTI": "https://www.cmegroup.com/cn-s/markets/energy/crude-oil/light-sweet-crude.contractSpecs.html",
     "Brent": "https://www.cmegroup.com/cn-s/markets/energy/crude-oil/brent-crude-oil-last-day.contractSpecs.html",
     "SC": "https://www.ine.com.cn/eng/reports/calendarholidays/tradingtime/index.html",
+    "AU": "https://www.shfe.com.cn/services/calenderandholidays/tradinghours/",
+    "GC": "https://www.cmegroup.com/markets/metals/precious/gold/specs",
 }
 INE_HOLIDAY_SOURCE = "https://www.ine.cn/services/calenderandholidays/holiday/"
+SHFE_HOLIDAY_SOURCE = "https://www.shfe.com.cn/services/calenderandholidays/holiday/"
 CME_HOLIDAY_SOURCE = "https://www.cmegroup.com/trading-hours.html"
 CME_LABOR_DAY_2026_SOURCE = CME_HOLIDAY_SOURCE + "#tradeDate=2026-09-08"
 CME_COMBINED_TRADE_DATES = {
     "WTI": {"2026-09-08": {"no_separate_trade_dates": ["2026-09-07"],
                             "source_url": CME_LABOR_DAY_2026_SOURCE}},
+    "GC": {"2026-09-08": {"no_separate_trade_dates": ["2026-09-07"],
+                           "source_url": CME_LABOR_DAY_2026_SOURCE}},
 }
 ICE_BRENT_SOURCE = "https://www.ice.com/products/219/Brent-Crude-Oil-Futures"
 ICE_HOLIDAY_SOURCE = "https://www.ice.com/publicdocs/Trading_Schedule.pdf"
@@ -100,7 +105,7 @@ def session_rules(family):
             "time_anchor": "日K time 为交易日分类锚点，不代表UTC 00:00开盘。",
             "description": "时段为交易所常规时间表的UTC换算；供应商日K的精确OHLC聚合边界未经独立核实，节假日、到期及临时调整以交易所公告为准。",
             "supplier_aggregation_verified": False, "source_url": SOURCES.get(family, ""),
-            "calendar_source_url": INE_HOLIDAY_SOURCE if family == "SC" else CME_HOLIDAY_SOURCE}
+            "calendar_source_url": {"SC": INE_HOLIDAY_SOURCE, "AU": SHFE_HOLIDAY_SOURCE}.get(family, CME_HOLIDAY_SOURCE)}
 
 
 def no_separate_trade_date_assignment(family, trading_date):
@@ -132,7 +137,7 @@ def daily_session(family, trading_date):
                        "assigned_trading_date": assigned["assigned_trading_date"], "calendar_exception": assigned,
                        "source_url": assigned["source_url"], "calendar_source_url": assigned["source_url"],
                        "label": "{}的交易归属{}交易日，无独立日K日期。".format(trading_date, assigned["assigned_trading_date"]),
-                       "notes": ["交易所能源交易日历把这些交易时段合并到后一交易日；该自然日仍包含交易，并非全天停市。"]})
+                       "notes": ["交易所{}交易日历把这些交易时段合并到后一交易日；该自然日仍包含交易，并非全天停市。".format("金属" if family == "GC" else "能源")]})
         return result
     exception = CME_COMBINED_TRADE_DATES.get(family, {}).get(trading_date)
     if exception:
@@ -148,13 +153,14 @@ def daily_session(family, trading_date):
                        "label": "劳动节延长交易日 · " + _label(day, segments),
                        "source_url": exception["source_url"], "calendar_source_url": exception["source_url"],
                        "contract_source_url": SOURCES[family],
-                       "notes": ["按CME 2026年劳动节能源交易日历，两个交易片段均归属2026-09-08交易日。",
+                       "notes": ["按CME 2026年劳动节{}交易日历，两个交易片段均归属2026-09-08交易日。".format("金属" if family == "GC" else "能源"),
                                  "中间pre-open不计入交易；供应商日线的精确OHLC聚合边界仍未经独立核实。"]})
         return result
-    if day.weekday() >= 5 or family == "SC" and day.year == 2026 and not _ine_open(day):
+    shanghai = family in {"SC", "AU"}
+    if day.weekday() >= 5 or shanghai and day.year == 2026 and not _ine_open(day):
         result.update({"kind": "closed", "status": "closed", "label": "{} 为常规周末或官方休市日，无已确认交易时段。".format(trading_date)})
         return result
-    if family in {"WTI", "Brent"}:
+    if family in {"WTI", "Brent", "GC"}:
         if day.year != 2026 or _inside(day, CME_SPECIAL_PERIODS):
             result.update({"kind": "unconfirmed", "status": "unconfirmed", "calendar_status": "unconfirmed",
                            "label": "{} 节假日或特殊交易时段待核实，未将常规时间表当作实际边界。".format(trading_date)})
@@ -181,7 +187,7 @@ def daily_session(family, trading_date):
                         for opening, closing in (((9, 0), (10, 15)), ((10, 30), (11, 30)), ((13, 30), (15, 0))))
     result.update({"start_utc": segments[0]["start_utc"], "end_utc": segments[-1]["end_utc"],
                    "segments": segments, "label": _label(day, segments)})
-    if family == "SC" and day.year != 2026:
+    if shanghai and day.year != 2026:
         result["label"] += "；夜盘及休市安排未确认"
     return result
 
@@ -208,7 +214,7 @@ def continuous_daily_session(contract, trading_date):
                     "source_url": "", "notes": ["需确认是ICE Brent还是NYMEX BZ后才能换算交易时段。"]}
         result = daily_session(family, trading_date)
         if result is not None:
-            result["exchange"] = "INE" if family == "SC" else "NYMEX"
+            result["exchange"] = {"SC": "INE", "AU": "SHFE", "GC": "COMEX"}.get(family, "NYMEX")
         return result
     day = _day(trading_date)
     if day is None:
@@ -249,7 +255,7 @@ def continuous_daily_session(contract, trading_date):
 def confirmed_closed_day(family, trading_date):
     """Only positively known closures may bridge a missing-observation gap."""
     day = _day(trading_date)
-    return day is not None and (day.weekday() >= 5 or family == "SC" and day.year == 2026 and not _ine_open(day))
+    return day is not None and (day.weekday() >= 5 or family in {"SC", "AU"} and day.year == 2026 and not _ine_open(day))
 
 
 def next_expected_trading_date(contract, trading_date):

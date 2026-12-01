@@ -6,6 +6,7 @@ export async function testMemoryEvaluationUI() {
   const source = fs.readFileSync(new URL('../static/benchmark.js',import.meta.url),'utf8');
   const context = {window:{},document:{querySelectorAll:()=>[]}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   vm.runInContext(source.replace('global.OilResearch =', `global.memoryEvaluationTest = {
     show(payload,subsection='overview',config={}) {
       data=payload;view={section:'leaderboard',subsection,mode:'backtest'};

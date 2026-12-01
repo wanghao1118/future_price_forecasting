@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {execFileSync} from 'node:child_process';
+
+const catalog = JSON.parse(execFileSync('python3', ['-c', 'import json; from newsdesk.trading_return import catalog; print(json.dumps(catalog()))'], {encoding:'utf8'}));
+let dialog = '';
+const context = {
+  window:{}, document:{querySelector:() => ({querySelectorAll:() => []})},
+  mountOverlay:html => {dialog = html;}, icon:() => '',
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
+const source = fs.readFileSync(new URL('../static/trading-return.js', import.meta.url), 'utf8');
+vm.runInContext(source.replace('window.TradingReturn =', `
+  window.envAgentTest = {description:environmentDescription, examples:environmentExamples, open:openEvaluatorDialog,
+    metrics:experimentDetailMetricMarkup, form:experimentForm, configure(value) {catalog=value;}};
+  window.TradingReturn =`), context);
+for (const env of catalog.environments) {
+  const detail = context.window.envAgentTest.description(env);
+  assert.equal((detail.match(/data-env-agent=/g) || []).length, ['env-v2','env-v3','env-v4','env-v5'].includes(env.id) ? 3 : 2);
+  assert.ok(detail.includes('题目生成 Agent') && detail.includes('评估 Agent'));
+  assert.ok(detail.includes('跨题依赖与结算顺序'));
+  const examples = context.window.envAgentTest.examples(env);
+  assert.ok(examples.includes('截止时间：{}'));
+  assert.ok(examples.includes('截止时间：2026-11-18T14:30:00+08:00'));
+  assert.ok(examples.includes('非真实评估结果'));
+  if (env.id === 'env-v2') assert.ok(examples.includes('5002776'));
+  context.window.envAgentTest.open(env);
+  assert.ok(dialog.includes(`ENV SERVER · ${env.agents.length} AGENTS`));
+  assert.ok(dialog.includes('data-evaluator-tab="examples"'));
+  assert.ok(!dialog.includes('data-evaluator-tab="test"'));
+  assert.ok(!dialog.includes('<form') && !dialog.includes('运行 Env'));
+  assert.ok(!dialog.includes('env-test'));
+  assert.ok(context.window.envAgentTest.description({...env, description:'<script>unsafe</script>'}).includes('&lt;script&gt;unsafe&lt;/script&gt;'));
+}
+context.window.envAgentTest.configure(catalog);
+const experimentForm = context.window.envAgentTest.form();
+assert.ok(experimentForm.includes('<option value="env-v3">Env v3</option>'));
+assert.ok(experimentForm.includes('<option value="env-v4">Env v4</option>'));
+assert.ok(experimentForm.includes('<option value="env-v5">Env v5</option>'));
+assert.ok(experimentForm.includes('Env v4 / v5 还要求数据有据可查，未查到则明确未知'));
+assert.ok(experimentForm.includes('Env v5 的非指标信息还必须来自新闻或五年内未变化的常识'));
+for (const label of ['Backtesting v2', 'Backtesting v3', 'Backtesting v4', 'Backtesting v5']) {
+  assert.ok(experimentForm.includes(`<span>${label}</span>`), `Setup exposes ${label}`);
+}
+assert.ok(!experimentForm.includes('Backtesting v2 · SC'));
+assert.ok(!experimentForm.includes('<span>backtestingv3</span>'));
+assert.ok(!experimentForm.includes('<span>backtestingv4</span>'));
+const v3 = catalog.environments.find(item => item.id === 'env-v3');
+assert.deepEqual(v3.output_schema.direction.values, ['long', 'short', 'flat']);
+assert.equal(v3.output_schema.buy_long, undefined);
+assert.ok(context.window.envAgentTest.description(v3).includes('trading-rules-v0.2.html'));
+assert.ok(context.window.envAgentTest.description(v3).includes('记忆泄漏检查 Agent'));
+const v4 = catalog.environments.find(item => item.id === 'env-v4');
+assert.deepEqual(v4.output_schema, v3.output_schema);
+assert.deepEqual(v4.rules, v3.rules);
+assert.ok(context.window.envAgentTest.description(v4).includes('没有查到或资料未提供的数据就是不知道'));
+assert.ok(context.window.envAgentTest.examples(v4).includes('新闻数据依据约束'));
+const v5 = catalog.environments.find(item => item.id === 'env-v5');
+assert.deepEqual(v5.output_schema, v4.output_schema);
+assert.deepEqual(v5.rules, v4.rules);
+assert.ok(context.window.envAgentTest.description(v5).includes('五年内没有发生变化的常识性信息'));
+assert.ok(context.window.envAgentTest.examples(v5).includes('非指标信息约束'));
+const metrics = ['AU','WTI'].flatMap(family => ['risk-base','risk-stress','fixed-base','fixed-stress'].map(path => ({
+  metric:'trading_environment', environment_id:'env-v3', family, path, count:1, total:1,
+  profit:936, final_equity:5000936, total_return_pct:0.01872, max_drawdown_pct:0, max_single_day_loss:0,
+  cumulative_fees:24, cumulative_slippage:40, trading_days:1, eligible_for_ranking:false,
+})));
+const metricHtml = context.window.envAgentTest.metrics({metrics});
+const dollarHtml = context.window.envAgentTest.metrics({metrics:[{...metrics[0],currency:'USD'}]});
+assert.ok(dollarHtml.includes('净收益 936.00 美元'));
+assert.ok(dollarHtml.includes('当前资金 5000936.00 美元'));
+const v2DollarHtml = context.window.envAgentTest.metrics({metrics:[{...metrics[0], environment_id:'env-v2', currency:'USD'}]});
+assert.ok(v2DollarHtml.includes('收益 936.00 美元') && v2DollarHtml.includes('当前资金 5000936.00 美元'));
+assert.equal((metricHtml.match(/data-v3-ledger=/g) || []).length, 8);
+assert.equal((context.window.envAgentTest.metrics({metrics:metrics.map(row => ({...row,environment_id:'env-v4'}))}).match(/data-v3-ledger=/g) || []).length, 8);
+assert.equal((context.window.envAgentTest.metrics({metrics:metrics.map(row => ({...row,environment_id:'env-v5'}))}).match(/data-v3-ledger=/g) || []).length, 8);
+assert.ok(metricHtml.includes('AU · 固定一手 · 压力滑点') && metricHtml.includes('WTI · 标准风险仓位 · 基准滑点'));
+const pendingHtml = context.window.envAgentTest.metrics({metrics:[{...metrics[0], count:0}]});
+assert.ok(pendingHtml.includes('等待行情或结算参数，不计净收益') && !pendingHtml.includes('净收益 936'));
+console.log(JSON.stringify({two_agents:'passed', dependency_details:'passed', generated_examples:'passed', no_env_test_ui:'passed', html_escaping:'passed'}));

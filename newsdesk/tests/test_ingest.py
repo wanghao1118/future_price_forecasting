@@ -297,7 +297,8 @@ class IngestionTests(unittest.TestCase):
             self.assertEqual(first["created"], 1)
             self.assertEqual(first["updated"], 0)
             self.assertEqual(saved["categories"], ["logistics", "refining"])
-            self.assertEqual(saved["published_at"], item["published_at"])
+            self.assertEqual(__import__('datetime').datetime.fromisoformat(saved["published_at"]),
+                             __import__('datetime').datetime.fromisoformat(item["published_at"]))
             self.assertEqual(saved["verification"], "待核验")
             self.assertEqual(saved["ingestion"]["content_hash"], item["content_hash"])
             self.assertEqual(saved["agent_review"]["evidence"], review["decision"]["evidence"])

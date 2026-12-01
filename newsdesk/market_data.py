@@ -1,6 +1,6 @@
-"""Public, contract-specific crude futures OHLCV; never synthesizes prices.
+"""Public, contract-specific futures OHLCV; never synthesizes prices.
 
-Sina serves INE contracts. Farmbucks serves NYMEX WTI and Brent contracts.
+Sina serves INE and SHFE contracts. Farmbucks serves NYMEX WTI and Brent contracts.
 The cache retains the exact upstream response alongside normalized OHLCV.
 """
 
@@ -29,6 +29,7 @@ FAMILY_SPECS = (
     ("WTI", "WTI 原油", "NYMEX", "USD", "美元 / 桶", ("CLZ26", "CLF27", "CLG27")),
     ("Brent", "Brent 原油", "NYMEX", "USD", "美元 / 桶", ("BZZ26", "BZF27", "BZG27")),
     ("SC", "上海原油", "INE", "CNY", "元 / 桶", ("SC2612", "SC2701", "SC2702")),
+    ("AU", "上海黄金", "SHFE", "CNY", "元 / 克", ("AU2612", "AU2701", "AU2702")),
 )
 CONTRACTS = {}
 for family, label, exchange, currency, unit, codes in FAMILY_SPECS:
@@ -272,7 +273,7 @@ class MarketData:
             return self._key_locks.setdefault(key, threading.RLock())
 
     def _source(self, contract, period):
-        if contract["familyId"] == "SC":
+        if contract["familyId"] in {"SC", "AU"}:
             endpoint = "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_{}=/InnerFuturesNewService.{}".format(
                 contract["code"], "getFewMinLine" if period == "1h" else "getDailyKLine")
             params = {"symbol": contract["code"]}

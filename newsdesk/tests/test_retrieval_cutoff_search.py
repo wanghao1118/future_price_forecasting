@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from newsdesk.env01_search import LocalNewsSearch, LocalIndicatorSearch, MAX_RESPONSE_BYTES, canonical, digest, serve
+from newsdesk.env01_search import LocalNewsSearch, LocalIndicatorSearch, canonical, digest, serve
 from newsdesk.tests.test_retrieval_cutoff_gate import question, article, window
 from time_gate_agent.local import LocalTimeGate
 
@@ -132,11 +132,11 @@ class RetrievalSearchTests(unittest.TestCase):
         self.assertEqual([row["value"] for row in result["rows"]], [70])
         self.assertEqual(result["rows"][0]["available_at"], "2026-10-29T19:30:00Z")
 
-    def test_new_response_metadata_is_included_in_news_byte_budget(self):
+    def test_long_news_retains_frozen_time_metadata_without_byte_cap(self):
         rows = [article(str(i), title="原油" + "长" * 1800, body="原油" * 4000) for i in range(8)]
         result = LocalNewsSearch(self.case, rows, self.root / "news").search("原油", 8)
-        self.assertGreater(result["returned_count"], 0)
-        self.assertLessEqual(len(canonical(result).encode("utf-8")), MAX_RESPONSE_BYTES)
+        self.assertEqual(result["returned_count"], 8)
+        self.assertGreater(len(canonical(result).encode("utf-8")), 45000)
         self.assertEqual(result["cutoff_utc"], "2026-10-29T20:00:00Z")
 
     def test_unknown_derived_dependency_cannot_fall_back_to_observation_timestamp(self):

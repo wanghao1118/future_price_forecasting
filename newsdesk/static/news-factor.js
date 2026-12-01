@@ -2,7 +2,7 @@
   'use strict';
 
   const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => global.OilTime.dateKey();
   const storageKey = `news-factor-experiments:${location.host}`;
   const ranges = [
     {id:'train', label:'训练集', bmk:'BMK-TRAIN', start:'2026-01-01', end:'2026-05-31', note:'1–5 月日频价格'},
@@ -74,18 +74,18 @@
   }
 
   function experimentDatasets(startAt) {
-    const start = String(startAt || '').slice(0, 10) || today();
+    const start = global.OilTime.dateKey(startAt) || String(startAt || '').slice(0, 10) || today();
     return ranges.map(range => ({...range, end:range.id === 'backtest' || range.id === 'live' ? today() : range.end, start:range.id === 'live' ? start : range.start}));
   }
 
   function renderExperiments() {
     const items = experiments();
-    root.innerHTML = `<div class="news-factor-page"><header class="news-factor-page-header"><div><span class="news-factor-eyebrow">EXPERIMENTS · BMK TRACKING</span><h2>experiments</h2><p>每个实验使用一张卡片记录，实盘区间从该实验的开始时间起算。</p></div><span class="news-factor-updated">${items.length} 个实验</span></header><section class="news-factor-experiment-form"><form id="news-factor-experiment-form"><div><label for="news-factor-experiment-name">实验名称</label><input id="news-factor-experiment-name" name="name" required maxlength="120" placeholder="例如：因子组合 v1"></div><div><label for="news-factor-experiment-start">实验开始时间</label><input id="news-factor-experiment-start" name="startAt" type="datetime-local" required></div><div class="news-factor-form-wide"><label for="news-factor-experiment-notes">实验说明</label><textarea id="news-factor-experiment-notes" name="notes" rows="3" placeholder="记录因子、模型、参数或观察目标"></textarea></div><button class="button primary" type="submit">新增实验卡片</button></form></section><section class="news-factor-experiment-list">${items.length ? items.map(renderExperimentCard).join('') : '<div class="news-factor-empty">还没有实验卡片。创建第一张卡片后，BMK 会自动显示该实验的实盘起算时间。</div>'}</section></div>`;
+    root.innerHTML = `<div class="news-factor-page"><header class="news-factor-page-header"><div><span class="news-factor-eyebrow">EXPERIMENTS · BMK TRACKING</span><h2>experiments</h2><p>每个实验使用一张卡片记录，实盘区间从该实验的开始时间起算。</p></div><span class="news-factor-updated">${items.length} 个实验</span></header><section class="news-factor-experiment-form"><form id="news-factor-experiment-form"><div><label for="news-factor-experiment-name">实验名称</label><input id="news-factor-experiment-name" name="name" required maxlength="120" placeholder="例如：因子组合 v1"></div><div><label for="news-factor-experiment-start">实验开始时间（UTC+8）</label><input id="news-factor-experiment-start" name="startAt" type="datetime-local" required></div><div class="news-factor-form-wide"><label for="news-factor-experiment-notes">实验说明</label><textarea id="news-factor-experiment-notes" name="notes" rows="3" placeholder="记录因子、模型、参数或观察目标"></textarea></div><button class="button primary" type="submit">新增实验卡片</button></form></section><section class="news-factor-experiment-list">${items.length ? items.map(renderExperimentCard).join('') : '<div class="news-factor-empty">还没有实验卡片。创建第一张卡片后，BMK 会自动显示该实验的实盘起算时间。</div>'}</section></div>`;
   }
 
   function renderExperimentCard(item) {
     const datasets = experimentDatasets(item.startAt);
-    return `<article class="news-factor-experiment-card"><header><div><span class="news-factor-eyebrow">${escapeHTML(item.createdAt?.slice(0, 10) || '')}</span><h3>${escapeHTML(item.name)}</h3></div><button type="button" class="text-button" data-delete-experiment="${escapeHTML(item.id)}">删除</button></header><p>${escapeHTML(item.notes || '未填写实验说明')}</p><div class="news-factor-experiment-datasets">${datasets.map(dataset => `<div><strong>${escapeHTML(dataset.bmk)}</strong><span>${escapeHTML(dataset.label)}</span><small>${escapeHTML(formatPeriod(dataset.start, dataset.end))}</small></div>`).join('')}</div></article>`;
+    return `<article class="news-factor-experiment-card"><header><div><span class="news-factor-eyebrow">${escapeHTML(global.OilTime.format(item.createdAt, true))}</span><h3>${escapeHTML(item.name)}</h3></div><button type="button" class="text-button" data-delete-experiment="${escapeHTML(item.id)}">删除</button></header><p>开始时间 ${escapeHTML(global.OilTime.format(item.startAt, true))}</p><p>${escapeHTML(item.notes || '未填写实验说明')}</p><div class="news-factor-experiment-datasets">${datasets.map(dataset => `<div><strong>${escapeHTML(dataset.bmk)}</strong><span>${escapeHTML(dataset.label)}</span><small>${escapeHTML(formatPeriod(dataset.start, dataset.end))}</small></div>`).join('')}</div></article>`;
   }
 
   async function loadBMK() {
@@ -108,7 +108,7 @@
       event.preventDefault();
       const data = new FormData(event.target);
       const items = experiments();
-      items.unshift({id:`experiment-${Date.now()}`, name:String(data.get('name') || '').trim(), startAt:String(data.get('startAt') || ''), notes:String(data.get('notes') || '').trim(), createdAt:new Date().toISOString()});
+      items.unshift({id:`experiment-${Date.now()}`, name:String(data.get('name') || '').trim(), startAt:global.OilTime.fromInput(String(data.get('startAt') || '')), notes:String(data.get('notes') || '').trim(), createdAt:new Date().toISOString()});
       saveExperiments(items);
       renderExperiments();
     });

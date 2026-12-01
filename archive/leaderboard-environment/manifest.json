@@ -1,0 +1,31 @@
+{
+  "archived_at": "2026-11-23T10:40:04+08:00",
+  "git_head": "78540b9c9bc28a978f6e8d0ee085e104f9b13d47",
+  "scope": [
+    "top-level Leaderboard frontend",
+    "top-level Environment frontend"
+  ],
+  "snapshot_kind": "working-tree files before archival, including existing local edits",
+  "files": [
+    {
+      "source": "newsdesk/static/index.html",
+      "snapshot": "frontend/index.html",
+      "sha256": "44a86ae9d3f8e9d1e580f76b7c31675bf180c3e62ead342c2d2bb12f7ffad625"
+    },
+    {
+      "source": "newsdesk/static/app.js",
+      "snapshot": "frontend/app.js",
+      "sha256": "718d1476505048e898e7d393502c992924f757d5b658d2f3948c57e4cfeb767c"
+    },
+    {
+      "source": "newsdesk/static/benchmark.js",
+      "snapshot": "frontend/benchmark.js",
+      "sha256": "26d9cc091132908ded8200db1f144bd27928280ab9cbfc8826fbf034805ccc50"
+    },
+    {
+      "source": "newsdesk/static/styles.css",
+      "snapshot": "frontend/styles.css",
+      "sha256": "00fd9c67669f47b0d1e698b91672b791c4a75079fd326e32e257aaa0ce12051f"
+    }
+  ]
+}

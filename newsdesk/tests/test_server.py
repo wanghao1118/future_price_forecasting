@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 from newsdesk.tests.publication_fixture import verified_metadata
+from newsdesk.timezones import utc8_record, utc8_timestamp
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "server.py"
@@ -66,13 +67,13 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(updated["assets"], ["WTI"])
         self.assertEqual(updated["source_name"], "原始公告")
         self.assertEqual(updated["event_id"], "event-retained")
-        self.assertEqual(updated["created_at"], created_at)
+        self.assertEqual(updated["created_at"], utc8_timestamp(created_at))
         self.assertNotEqual(updated["updated_at"], updated_at)
         backup = dict(updated, created_at="2019-01-01T00:00:00+00:00", updated_at="2019-01-02T00:00:00+00:00")
         self.store.import_items([backup])
         restored = self.store.get(identifier)
-        self.assertEqual(restored["created_at"], backup["created_at"])
-        self.assertEqual(restored["updated_at"], backup["updated_at"])
+        self.assertEqual(restored["created_at"], utc8_timestamp(backup["created_at"]))
+        self.assertEqual(restored["updated_at"], utc8_timestamp(backup["updated_at"]))
 
     def test_duplicate_import_rejected_without_partial_update(self):
         original = self.store.save({"published_at": "2026-10-28T01:00:00+00:00", "title": "重复前原始标题", "category": "logistics"})
@@ -152,7 +153,7 @@ class StoreTests(unittest.TestCase):
         self.store.import_items([dict(record, id=identifier)])
         self.store.import_items([{"id": identifier, "summary": "补充摘要", "ingestion": {"run_id": "run-2"}}])
         saved = self.store.get(identifier)
-        self.assertEqual(saved["agent_review"], record["agent_review"])
+        self.assertEqual(saved["agent_review"], utc8_record(record["agent_review"]))
         self.assertEqual(saved["ingestion"]["run_id"], "run-2")
         self.assertEqual(saved["ingestion"]["content_hash"], record["ingestion"]["content_hash"])
         self.assertEqual(saved["categories"], record["categories"])
@@ -162,11 +163,11 @@ class StoreTests(unittest.TestCase):
         original = self.store.save(record)
         updated = self.store.save({"category": "supply", "categories": ["supply"]}, original["id"])
         self.assertEqual(updated["categories"], ["supply"])
-        self.assertEqual(updated["agent_review"], record["agent_review"])
+        self.assertEqual(updated["agent_review"], utc8_record(record["agent_review"]))
         # Subsequent partial updates must also retain the audit rather than
         # demand a fabricated review of the person's new classification.
         self.store.import_items([{"id": original["id"], "summary": "人工补充摘要"}])
-        self.assertEqual(self.store.get(original["id"])["agent_review"], record["agent_review"])
+        self.assertEqual(self.store.get(original["id"])["agent_review"], utc8_record(record["agent_review"]))
         with self.assertRaises(server_module.ValidationError):
             self.store.save({"agent_review": record["agent_review"]}, original["id"])
 

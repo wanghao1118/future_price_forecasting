@@ -8,15 +8,18 @@ const sidebar = html.match(/<nav id="benchmark-nav"[\s\S]*?<\/nav>/)[0];
 assert.deepEqual([...sidebar.matchAll(/data-research-subsection="([^"]+)"/g)].map(([,id]) => id),
   ['memory-leakage', 'backtest-v1', 'backtest-v2', 'live']);
 assert.ok(!sidebar.includes('data-benchmark-family'), 'Contract selection belongs inside the subsection');
+assert.ok(!html.includes('data-research-section="leaderboard"'));
+assert.ok(!html.includes('data-research-section="environment"'));
 
 let callbacks, renders = 0, navigationRenders = 0;
 const element = {addEventListener() {}};
 const context = {localStorage: {getItem() {return null;}, setItem() {}},
   document: {querySelector() {return element;}, querySelectorAll() {return [];}, addEventListener() {}},
-  window: {OilResearch: {initialize(options) {callbacks = options;}}, scrollTo() {}, addEventListener() {}},
+  window: {location: {protocol: 'http:'}, OilResearch: {initialize(options) {callbacks = options;}}, scrollTo() {}, addEventListener() {}},
   recordRender() {renders++;}, recordNavigationRender() {navigationRenders++;},
 };
 vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
 vm.runInContext(source.replace(/\ninitialize\(\);\s*$/, `
 render = () => recordRender();
 renderNavigation = () => recordNavigationRender();
@@ -26,6 +29,12 @@ window.sidebarTest = {selectResearch, bindEvents, snapshot: () => JSON.stringify
 const test = context.window.sidebarTest;
 const snapshot = () => JSON.parse(test.snapshot());
 test.bindEvents();
+
+const beforeArchived = test.snapshot();
+test.selectResearch('leaderboard', 'overview');
+test.selectResearch('environment', 'env01');
+assert.equal(test.snapshot(), beforeArchived, 'Archived sections cannot be opened through the navigation controller');
+assert.equal(renders, 0);
 
 test.selectResearch('benchmark', 'backtest-v1', 'live');
 assert.equal(snapshot().researchSubsection, 'backtest-v1');

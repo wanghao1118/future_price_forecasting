@@ -224,10 +224,12 @@ class MarketDataTests(unittest.TestCase):
         with patch.object(self.market, "_request", side_effect=fixture) as requester:
             first = self.market.refresh_all()
             second = self.market.refresh_all()
-        self.assertEqual(requester.call_count, 36)
+        self.assertEqual(requester.call_count, 4 * len(CONTRACTS))
         self.assertEqual(first["status"], "success")
-        self.assertEqual(second["updated"], 18)
-        self.assertEqual(second["contracts_updated"], 9)
+        self.assertEqual(second["updated"], 2 * len(CONTRACTS))
+        self.assertEqual(second["contracts_updated"], len(CONTRACTS))
+        self.assertEqual({item["code"] for item in second["series"] if item["contract_id"].startswith("au-")},
+                         {"AU2612", "AU2701", "AU2702"})
         self.assertEqual(second["failures"], [])
         self.assertEqual({(item["contract_id"], item["period"]) for item in second["series"]},
                          {(contract, period) for contract in CONTRACTS for period in ("1d", "1h")})
@@ -252,9 +254,9 @@ class MarketDataTests(unittest.TestCase):
         with patch.object(self.market, "_request", side_effect=partly_offline):
             result = self.market.refresh_all()
         self.assertEqual(result["status"], "partial")
-        self.assertEqual(result["updated"], 16)
+        self.assertEqual(result["updated"], 2 * (len(CONTRACTS) - 1))
         self.assertEqual(result["failed"], 2)
-        self.assertEqual(result["contracts_updated"], 8)
+        self.assertEqual(result["contracts_updated"], len(CONTRACTS) - 1)
         self.assertEqual(path.read_bytes(), raw_cache)
         self.assertEqual(result["failures"][0]["fetched_at"], previous["fetched_at"])
         self.assertIn("真实缓存", result["failures"][0]["error"])
@@ -264,7 +266,7 @@ class MarketDataTests(unittest.TestCase):
         with patch.object(self.market, "_request", side_effect=MarketDataError("离线")):
             result = self.market.refresh_all()
         self.assertEqual(result["status"], "failed")
-        self.assertEqual(result["failed"], 18)
+        self.assertEqual(result["failed"], 2 * len(CONTRACTS))
         self.assertEqual(result["updated"], 0)
         self.assertEqual(result["contracts_updated"], 0)
         self.assertFalse(list(Path(self.temporary.name).glob("*.json")))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local oil-news archive. Python 3.9+; no third-party dependencies."""
+"""Future Signal: shared news, models and evaluation workbench."""
 
 import argparse
 import json
@@ -10,8 +10,9 @@ import sqlite3
 import sys
 import time
 import uuid
+from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -22,6 +23,8 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from newsdesk.private_config import load_private_aihub_config
+from newsdesk.news_archive import NewsArchive, categories as archive_categories
+from newsdesk.timezones import UTC8, download_document, normalize_news_record, parse_timestamp
 from newsdesk.source_authority import assess as assess_authority, enrich as enrich_authority
 
 try:
@@ -39,21 +42,25 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parent
 STATIC_ROOT = ROOT / "static"
 DEFAULT_DATABASE = ROOT / "data" / "news.sqlite3"
+GOLD_DATABASE = ROOT.parent / "golddesk" / "data" / "gold.sqlite3"
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 
 CATEGORIES = [
-    {"id": "supply", "code": "01", "name": "原油生产与供应", "description": "产量、OPEC+ 决策、油田运行与上游投资"},
-    {"id": "demand", "code": "02", "name": "消费需求与经济活动", "description": "工业、交通、航空、采购与原油需求预期"},
-    {"id": "inventory", "code": "03", "name": "库存与战略储备", "description": "商业库存、库欣库存、浮仓与战略储备"},
-    {"id": "refining", "code": "04", "name": "炼厂与成品油", "description": "炼厂开工、检修、加工利润与成品油供需"},
-    {"id": "geopolitics", "code": "05", "name": "地缘政治与国际制裁", "description": "冲突、谈判、产油国政局与制裁执行"},
-    {"id": "logistics", "code": "06", "name": "运输、贸易与交付", "description": "海峡、港口、管道、油轮、运费与交付"},
-    {"id": "macro", "code": "07", "name": "宏观金融与流动性", "description": "央行、利率、美元、信用与市场流动性"},
-    {"id": "policy", "code": "08", "name": "能源政策与替代能源", "description": "税收、进出口配额、环保与燃料替代"},
-    {"id": "positioning", "code": "09", "name": "期货资金与交易制度", "description": "基金持仓、套保、保证金、限仓与交割"},
-    {"id": "weather", "code": "10", "name": "天气与自然灾害", "description": "飓风、严寒、洪水、高温及生产运输影响"},
+    {"id": "supply", "code": "01", "name": "生产与供应", "description": "产量、产能、资源供给、生产扰动与投资"},
+    {"id": "demand", "code": "02", "name": "消费需求与经济活动", "description": "消费、工业、服务业、采购与需求变化"},
+    {"id": "inventory", "code": "03", "name": "库存、仓单与储备", "description": "库存、仓单、官方储备与可交割资源"},
+    {"id": "refining", "code": "04", "name": "加工、精炼与回收", "description": "加工产能、开工、检修、利润与资源回收"},
+    {"id": "geopolitics", "code": "05", "name": "地缘政治、制裁与避险", "description": "冲突、谈判、制裁、国际关系与风险溢价"},
+    {"id": "logistics", "code": "06", "name": "运输、贸易与交付", "description": "跨境贸易、运输、运费、供应链与交付"},
+    {"id": "macro", "code": "07", "name": "宏观金融与流动性", "description": "央行、利率、汇率、增长、通胀与流动性"},
+    {"id": "policy", "code": "08", "name": "政策与监管", "description": "产业政策、税收、进出口、官方储备与监管"},
+    {"id": "positioning", "code": "09", "name": "资金与交易制度", "description": "持仓、资金流、套保、保证金、限仓与交割制度"},
+    {"id": "weather", "code": "10", "name": "天气与自然灾害", "description": "极端天气、自然灾害、生产运输和公共设施风险"},
 ]
-CHANNELS = ["供应数量", "消费需求", "库存", "炼厂加工", "运输交付", "风险溢价", "汇率利率", "资金交易"]
+CHANNELS = ["供应数量", "消费需求", "库存", "生产加工", "运输交付", "风险溢价", "汇率利率", "资金交易",
+            "炼厂加工", "矿产供应", "实物需求", "库存仓单", "精炼回收", "避险溢价"]
+COMBINED_CATEGORY_LABELS = {}
+
 ENUMS = {
     "source_type": ["事实公告", "数据发布", "机构预测", "评论复盘", "未经确认消息"],
     "stage": ["传闻", "提议", "宣布", "实施", "扩大", "恢复", "取消"],
@@ -62,7 +69,7 @@ ENUMS = {
     "verification": ["待核验", "已确认", "存在争议"],
     "confidence": ["低", "中", "高"],
 }
-ASSETS = ["WTI", "Brent", "SC"]
+ASSETS = ["WTI", "Brent", "SC", "AU"]
 TEXT_FIELDS = [
     "title", "summary", "body", "category", "contract", "region", "source_name",
     "source_url", "source_type", "origin_name", "origin_evidence", "origin_method", "published_at", "occurred_at", "collected_at",
@@ -81,7 +88,21 @@ INGESTION_FIELDS = ("source_id", "external_id", "canonical_url", "raw_path", "co
 
 
 def now_iso():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC8).isoformat(timespec="seconds")
+
+
+def news_publication_time(item):
+    ingestion = item.get("ingestion") or {}
+    timestamp = parse_timestamp(item.get("published_at"))
+    if timestamp is not None and ingestion.get("publication_precision") != "date":
+        return timestamp.timestamp()
+    date = ingestion.get("published_date") or item.get("published_at")
+    if isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        try:
+            return datetime.fromisoformat(date).replace(tzinfo=UTC8).timestamp()
+        except ValueError:
+            pass
+    return 0
 
 
 class ValidationError(ValueError):
@@ -253,6 +274,9 @@ def validate_news(data, existing=None, preserve_timestamps=False):
     if not isinstance(is_demo, bool):
         raise ValidationError("is_demo 必须是布尔值")
     item["is_demo"] = is_demo
+    for field in ('archive_origin', 'unified_archive', '_gold', '_oil_categories'):
+        if existing and field in existing:
+            item[field] = existing[field]
     if "agent_review" in merged:
         review = merged["agent_review"]
         review_categories = item["categories"]
@@ -339,6 +363,7 @@ class NewsStore:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)")
             connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            connection.execute("CREATE TABLE IF NOT EXISTS news_aliases (alias_id TEXT PRIMARY KEY, canonical_id TEXT NOT NULL)")
             initialized = connection.execute("SELECT value FROM metadata WHERE key='initialized'").fetchone()
             if not initialized:
                 if seed_demo:
@@ -377,6 +402,9 @@ class NewsStore:
         # Workbook tiers are derived from the original issuer, never accepted
         # from an agent response or copied from the collecting news feed.
         item['origin_authority'] = assess_authority(item)
+        normalized = normalize_news_record(item)
+        item.clear()
+        item.update(normalized)
         connection.execute(
             "INSERT INTO news(id,payload,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
             (item["id"], json.dumps(item, ensure_ascii=False), item["updated_at"]),
@@ -390,6 +418,9 @@ class NewsStore:
     def get(self, identifier):
         with self.connect() as connection:
             row = connection.execute("SELECT payload FROM news WHERE id=?", (identifier,)).fetchone()
+            if row is None:
+                row = connection.execute('SELECT news.payload FROM news JOIN news_aliases '
+                                         'ON news.id=news_aliases.canonical_id WHERE news_aliases.alias_id=?', (identifier,)).fetchone()
         return enrich_authority(category_fallback(json.loads(row[0]))) if row else None
 
     def save(self, data, identifier=None):
@@ -397,6 +428,7 @@ class NewsStore:
         if identifier and existing is None:
             raise KeyError(identifier)
         if identifier:
+            identifier = existing['id']
             data = dict(data, id=identifier)
         item = validate_news(data, existing)
         if not identifier and self.get(item["id"]):
@@ -406,7 +438,12 @@ class NewsStore:
         return item
 
     def delete(self, identifier):
+        existing = self.get(identifier)
+        if existing is None:
+            return False
+        identifier = existing['id']
         with self.connect() as connection:
+            connection.execute('DELETE FROM news_aliases WHERE canonical_id=?', (identifier,))
             cursor = connection.execute("DELETE FROM news WHERE id=?", (identifier,))
             return cursor.rowcount > 0
 
@@ -448,9 +485,67 @@ class NewsStore:
 
 
 class NewsHandler(BaseHTTPRequestHandler):
-    server_version = "OilSignal/1.0"
+    server_version = "FutureSignal/1.0"
+
+    def news_listing(self, query):
+        filters = {key: values[0] for key, values in query.items()}
+        limit_value = filters.get("limit")
+        limit, offset = None, 0
+        if limit_value is not None:
+            try:
+                limit = int(limit_value)
+                offset = int(filters.get("offset", "0"))
+                if not 1 <= limit <= 5000 or offset < 0:
+                    raise ValueError
+            except ValueError:
+                raise ValidationError("limit 必须为 1–5000，offset 必须为非负整数") from None
+
+        archive = self.server.news_archive
+        items, _ = archive.snapshot()
+        if filters.get("include_excluded") != "1":
+            items = [item for item in items if item.get("agent_review", {}).get("relevance") is not False]
+        asset = filters.get("asset")
+        if asset:
+            items = [archive.for_asset(item, asset) for item in items if asset in item["assets"]]
+        if filters.get("category"):
+            items = [item for item in items if filters["category"] in archive_categories(item)]
+        if filters.get("record_type") in {"real", "demo"}:
+            demo = filters["record_type"] == "demo"
+            items = [item for item in items if bool(item.get("is_demo")) == demo]
+        source_names = sorted({item["source_name"].strip() or "未填写来源" for item in items})
+        if filters.get("source"):
+            items = [item for item in items if (item["source_name"].strip() or "未填写来源") == filters["source"]]
+        for field in ("direction", "verification", "source_type"):
+            if filters.get(field):
+                items = [item for item in items if item.get(field) == filters[field]]
+        needle = filters.get("q", "").strip().casefold()
+        if needle:
+            items = [item for item in items if needle in json.dumps(item, ensure_ascii=False).casefold()]
+        period = filters.get("time")
+        if period in {"today", "7d", "30d", "90d", "year"}:
+            today = datetime.now(UTC8).replace(hour=0, minute=0, second=0, microsecond=0)
+            start = (today.replace(month=1, day=1) if period == "year" else
+                     today - timedelta(days={"today": 0, "7d": 6, "30d": 29, "90d": 89}[period]))
+            low, high = start.timestamp(), (today + timedelta(days=1)).timestamp()
+            items = [item for item in items if low <= news_publication_time(item) < high]
+        if filters.get("sort") in {"published", "oldest"}:
+            order = -1 if filters["sort"] == "published" else 1
+            items = sorted(items, key=lambda item: (order * news_publication_time(item), item["id"]))
+
+        total = len(items)
+        real_items = [item for item in items if not item.get("is_demo")]
+        counts = Counter(category for item in real_items for category in archive_categories(item))
+        asset_totals = Counter(asset for item in real_items for asset in item["assets"])
+        selected = items if limit is None else items[offset:offset + limit]
+        return {"items": [enrich_authority(category_fallback(archive.public_item(item))) for item in selected],
+                "total": total, "real_total": len(real_items), "source_names": source_names,
+                "category_totals": {category["id"]: counts[category["id"]] for category in CATEGORIES},
+                "asset_totals": dict(asset_totals),
+                **({"limit": limit, "offset": offset, "truncated": total > offset + limit} if limit is not None else {})}
 
     def json_response(self, data, status=200, headers=None):
+        if 'attachment' in (headers or {}).get('Content-Disposition', ''):
+            data = download_document(data)
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -516,7 +611,14 @@ class NewsHandler(BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
         if path == "/api/config":
-            self.json_response({"categories": CATEGORIES, "channels": CHANNELS, "assets": ASSETS, **ENUMS, "storage": "SQLite · 本地项目", "version": 1})
+            combined = True
+            categories = [dict(category, name=COMBINED_CATEGORY_LABELS[category["id"]][0],
+                               description=COMBINED_CATEGORY_LABELS[category["id"]][1])
+                          if combined and category["id"] in COMBINED_CATEGORY_LABELS else category
+                          for category in CATEGORIES]
+            self.json_response({"categories": categories, "channels": CHANNELS, "editable_assets": ASSETS,
+                                "assets": ASSETS, "product_name": "Future Signal",
+                                "news_scope": "shared_archive", **ENUMS, "storage": "SQLite · Future Signal 统一新闻库", "version": 1})
         elif path == "/api/settings":
             self.json_response({**self.server.updates.snapshot(),
                                 "live_predictions": self.server.live_predictions.snapshot()})
@@ -539,6 +641,44 @@ class NewsHandler(BaseHTTPRequestHandler):
         elif path == "/api/trading-return":
             from newsdesk.trading_return import catalog
             self.json_response(catalog())
+        elif path == "/api/trading-return/bmk/questions":
+            from newsdesk.bmk_templates import project_bmk_question, TEMPLATE_VERSION
+            query = parse_qs(parsed.query)
+            modes = query.get('mode', ['backtest'])
+            families = query.get('family', [None])
+            downloads = query.get('download', ['0'])
+            bmk_ids = query.get('bmk', ['backtesting-v1'])
+            if (modes not in (['backtest'], ['live']) or len(families) != 1
+                    or families[0] not in (None, 'WTI', 'Brent', 'SC', 'AU', 'GC') or downloads not in (['0'], ['1'])
+                    or bmk_ids not in (['backtesting-v1'], ['backtesting-v2'], ['backtestingv3'], ['backtestingv4'], ['backtestingv5'], ['backtestingv6'])
+                    or bmk_ids != ['backtesting-v1'] and modes != ['backtest']
+                    or families == ['AU'] and bmk_ids != ['backtestingv5']
+                    or families == ['GC'] and bmk_ids != ['backtestingv6']):
+                self.json_response({'error': 'mode、family 或 download 参数无效'}, 400)
+                return
+            mode, family = modes[0], families[0]
+            try:
+                reader = self.server.trading_return_benchmarks[mode]
+                if mode == 'live':
+                    items = reader.live_history_questions(family=family)
+                    bmk_summary = {'total_questions': len(items)}
+                elif bmk_ids[0] in ('backtestingv4', 'backtestingv5', 'backtestingv6'):
+                    from newsdesk.range_backtesting import questions, summary
+                    items, bmk_summary = questions(reader, bmk_ids[0], family), summary(reader, bmk_ids[0])
+                elif bmk_ids == ['backtesting-v2']:
+                    from newsdesk.sc_backtesting import questions, summary
+                    items, bmk_summary = questions(reader, family), summary(reader)
+                else:
+                    from newsdesk.family_backtesting import questions, summary
+                    items, bmk_summary = questions(reader, bmk_ids[0], family), summary(reader, bmk_ids[0])
+                result = {'items': [project_bmk_question(item) for item in items], 'total': len(items),
+                          'summary': bmk_summary, 'mode': mode, 'bmk_id': bmk_ids[0], 'timezone': 'UTC+8',
+                          'question_template_version': TEMPLATE_VERSION}
+                headers = ({'Content-Disposition': 'attachment; filename="trading-return-bmk-{}-{}.json"'.format(mode, bmk_ids[0])}
+                           if downloads == ['1'] else None)
+                self.json_response(result, headers=headers)
+            except (OSError, ValueError) as error:
+                self.json_response({'error': str(error)}, 503)
         elif path == "/api/trading-return/experiments":
             self.json_response(self.server.experiments.catalog())
         elif path == "/api/trading-return/experiments/agent":
@@ -658,6 +798,21 @@ class NewsHandler(BaseHTTPRequestHandler):
                 self.json_response(manager.get_run(identifier))
             except (KeyError, FileNotFoundError, ValueError):
                 self.json_response({"error": "评估记录不存在"}, 404)
+        elif path == "/api/indicators":
+            self.json_response(self.server.macro_data.catalog())
+        elif path.startswith("/api/indicators/"):
+            identifier = unquote(path[len("/api/indicators/"):])
+            query = parse_qs(parsed.query)
+            try:
+                data=self.server.macro_data.get(identifier,refresh=query.get("refresh", ["0"])[0] == "1")
+                if identifier=='economic_calendar' and query.get('trading_date'):
+                    from newsdesk.policy_calendar import assess_window
+                    data['holding_window']=assess_window(data,query['trading_date'][0])
+                self.json_response(data)
+            except MarketDataError as error:
+                self.json_response({"error": error.message}, error.status)
+            except ValueError:
+                self.json_response({"error":"交易日期无效或该日交易时段未核验。"},400)
         elif path == "/api/market/contracts":
             self.json_response(self.server.market_data.catalog())
         elif path.startswith("/api/market/") and path.endswith("/indicators"):
@@ -718,48 +873,24 @@ class NewsHandler(BaseHTTPRequestHandler):
             report = coverage(self.server.store.all(), source_registry, settings.get('jobs', {}).get('news', {}).get('summary'))
             self.json_response(dict(report, checked_at=now_iso()))
         elif path == "/api/news":
-            items = self.server.store.all()
-            query = parse_qs(parsed.query)
-            if query.get("include_excluded", ["0"])[0] != "1":
-                items = [item for item in items if item.get("agent_review", {}).get("relevance") is not False]
-            if query.get("category"):
-                items = [item for item in items if query["category"][0] in item["categories"]]
-            for field in ["direction", "verification", "source_type"]:
-                if query.get(field):
-                    items = [item for item in items if item.get(field) == query[field][0]]
-            if query.get("asset"):
-                items = [item for item in items if query["asset"][0] in item["assets"]]
-            if query.get("q"):
-                needle = query["q"][0].casefold()
-                items = [item for item in items if needle in json.dumps(item, ensure_ascii=False).casefold()]
-            total = len(items)
-            real_items = [item for item in items if not item.get("is_demo")]
-            category_totals = {
-                category["id"]: sum(1 for item in real_items if category["id"] in item.get("categories", [item.get("category")]))
-                for category in CATEGORIES
-            }
-            limit_value = query.get("limit", [None])[0]
-            offset_value = query.get("offset", ["0"])[0]
-            if limit_value is None:
-                limit = None
-            else:
-                try:
-                    limit = int(limit_value)
-                    offset = int(offset_value)
-                    if not 1 <= limit <= 5000 or offset < 0:
-                        raise ValueError
-                except ValueError:
-                    self.json_response({"error": "limit 必须为 1–5000，offset 必须为非负整数"}, 400)
-                    return
-                items = items[offset:offset + limit]
-            self.json_response({"items": items, "total": total, "real_total": len(real_items),
-                                "category_totals": category_totals,
-                                **({"limit": limit, "offset": int(offset_value), "truncated": total > int(offset_value) + limit}
-                                   if limit is not None else {})})
+            try:
+                self.json_response(self.news_listing(parse_qs(parsed.query)))
+            except ValidationError as error:
+                self.json_response({"error": str(error)}, 400)
         elif path == "/api/export":
-            self.json_response({"version": 1, "exported_at": now_iso(), "items": self.server.store.all()}, headers={"Content-Disposition": 'attachment; filename="oil-signal-news.json"'})
+            items = self.news_listing({"include_excluded": ["1"]})["items"]
+            self.json_response({"version": 1, "exported_at": now_iso(), "items": items}, headers={"Content-Disposition": 'attachment; filename="futures-news.json"'})
         elif path.startswith("/api/news/"):
-            item = self.server.store.get(unquote(path[len("/api/news/"):]))
+            identifier = unquote(path[len("/api/news/"):])
+            query = parse_qs(parsed.query)
+            if query.get("original") in (["oil"], ["primary"]):
+                item = self.server.store.get(identifier)
+            else:
+                archive = self.server.news_archive
+                raw = archive.snapshot()[1].get(identifier)
+                item = (enrich_authority(category_fallback(
+                    archive.public_item(archive.for_asset(raw, query.get("asset", [""])[0]), detail=True)))
+                        if raw is not None else None)
             self.json_response(item if item else {"error": "新闻不存在"}, 200 if item else 404)
         elif path.startswith("/api/"):
             self.json_response({"error": "接口不存在"}, 404)
@@ -778,6 +909,19 @@ class NewsHandler(BaseHTTPRequestHandler):
                 self.json_response({"error": "文件不存在"}, 404)
                 return
             body = target.read_bytes()
+            if target.name == 'source-feasibility.json':
+                body = json.dumps(download_document(json.loads(body)), ensure_ascii=False, indent=2).encode('utf-8')
+            elif target.name == 'source-feasibility.csv':
+                import csv
+                import io
+                from newsdesk.timezones import utc8_record
+                reader = csv.DictReader(io.StringIO(body.decode('utf-8-sig')))
+                output = io.StringIO()
+                labels = {name: name.replace('UTC绝对时间', 'UTC+8时间') for name in reader.fieldnames}
+                writer = csv.DictWriter(output, fieldnames=list(labels.values()))
+                writer.writeheader()
+                writer.writerows({labels[key]: value for key, value in utc8_record(row, prose=True).items()} for row in reader)
+                body = output.getvalue().encode('utf-8-sig')
             content_type = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
             if content_type.startswith("text/") or content_type in {"application/javascript", "application/json"}:
                 content_type += "; charset=utf-8"
@@ -807,6 +951,16 @@ class NewsHandler(BaseHTTPRequestHandler):
         if not self.check_request(write=True):
             return
         path = urlsplit(self.path).path.rstrip("/")
+        if method == 'POST' and path in ('/api/trading-return/env-test', '/api/trading-return/evaluator-test'):
+            self.json_response({'error': 'Env 测试功能已移除，请查看环境详情中的题目示例'}, 410)
+            return
+        from newsdesk.evaluation_control import evaluations_paused
+        evaluation_request = (path == '/api/evaluations'
+                              or path.startswith('/api/trading-return/experiments/') and path.endswith(('/resume', '/restart'))
+                              or path.startswith('/api/evaluations/') and path.endswith('/settle'))
+        if method == 'POST' and evaluation_request and evaluations_paused(self.server.evaluations.root):
+            self.json_response({'error': '所有评估已按用户要求暂停，请先恢复评估'}, 409)
+            return
         try:
             data = self.read_json()
             if method == "POST" and path == "/api/benchmark/build":
@@ -840,40 +994,41 @@ class NewsHandler(BaseHTTPRequestHandler):
                     self.json_response(probe_model(data["model"]))
                 except ValueError as error:
                     raise ValidationError(str(error))
-            elif method == "POST" and path in ("/api/trading-return/env-test", "/api/trading-return/evaluator-test"):
-                allowed = {"model", "question", "prediction", "actual", "environment", "bars", "decisions",
-                           "market", "initial_capital", "slippage_scenario"}
-                if set(data) - allowed or "model" not in data:
-                    raise ValidationError("Env Server 测试需要 model")
-                from newsdesk.trading_return import run_evaluator_test
-                try:
-                    self.json_response(run_evaluator_test(data.get("model"), data.get("question", ""),
-                                                          data.get("prediction"), data.get("actual"),
-                                                          data.get("environment", "env-v1"), bars=data.get("bars"),
-                                                          decisions=data.get("decisions"), market=data.get("market", "SC"),
-                                                          initial_capital=data.get("initial_capital"),
-                                                          slippage_scenario=data.get("slippage_scenario", "base")))
-                except ValueError as error:
-                    raise ValidationError(str(error))
             elif method == "POST" and path == "/api/trading-return/mcp-test":
+                if data.get('server') == 'indicator-search':
+                    from newsdesk.indicator_search import IndicatorSearch
+                    allowed = {'server', 'indicator_name', 'start_date', 'end_date', 'data_cutoff', 'limit', 'offset'}
+                    if set(data) - allowed:
+                        raise ValidationError('指标查询仅接受指标名称、日期区间、数据截止时间及分页字段')
+                    service = IndicatorSearch(self.server.macro_data)
+                    self.json_response(service.call({k: v for k, v in data.items() if k != 'server'}))
+                    return
                 allowed = {"server", "question", "cutoff", "keywords", "limit", "family"}
                 if set(data) - allowed or not {"server", "question", "cutoff", "keywords"}.issubset(data):
                     raise ValidationError("MCP 测试需要 server、question、cutoff 和 keywords")
                 from newsdesk.trading_return import run_mcp_test
                 try:
                     result = run_mcp_test(data.get("server"), data.get("question"), data.get("cutoff"),
-                                          data.get("keywords"), data.get("limit", 5), data.get("family", "WTI"),
-                                          store=self.server.store)
+                                          data.get("keywords"), data.get("limit", 5), data.get("family", "all"),
+                                          store=self.server.news_archive)
                     self.json_response(result)
                 except ValueError as error:
                     raise ValidationError(str(error))
                 except (OSError, RuntimeError, KeyError, TypeError):
                     self.json_response({"error": "MCP 测试暂不可用，请稍后重试"}, 503)
+            elif method == "POST" and path == "/api/trading-return/experiments/complete-paused":
+                if set(data) - {'exclude_ids'}:
+                    raise ValidationError('仅支持 exclude_ids 排除列表')
+                try:
+                    self.json_response(self.server.experiments.complete_paused(data.get('exclude_ids', [])))
+                except ValueError as error:
+                    raise ValidationError(str(error))
             elif method == "POST" and path == "/api/trading-return/experiments":
-                allowed = {"name", "submitter", "models", "mcp", "environment", "evaluator", "strategy_mode", "bmk", "strategy_doc", "prompt"}
-                required = {"name", "submitter", "models", "mcp", "bmk", "strategy_doc"}
+                allowed = {"name", "submitter", "models", "mcp", "environment", "evaluator", "strategy_mode", "bmk", "strategy_doc", "prompt",
+                           "strategy_enabled", "generation_overrides", "retry_scope_by_progress", "dispatch_group", "dispatch_limit"}
+                required = {"name", "submitter", "models", "mcp", "bmk"}
                 if set(data) - allowed or not required.issubset(data):
-                    raise ValidationError("创建实验需要名称、提交人、模型、MCP、Env、BMK 和策略文档")
+                    raise ValidationError("创建实验需要名称、提交人、模型、MCP 和 BMK；有策略实验还需策略文档")
                 try:
                     self.json_response(self.server.experiments.create(data), 201)
                 except ValueError as error:
@@ -883,11 +1038,13 @@ class NewsHandler(BaseHTTPRequestHandler):
                 if not identifier or "/" in identifier:
                     raise ValidationError("实验编号无效")
                 try:
-                    self.server.experiments.delete(identifier)
+                    deletion = self.server.experiments.delete(identifier)
                 except KeyError:
                     self.json_response({"error": "实验不存在"}, 404)
+                except (RuntimeError, OSError) as error:
+                    self.json_response({"error": str(error)}, 409)
                 else:
-                    self.json_response({"ok": True})
+                    self.json_response({"ok": True, **(deletion or {})})
             elif method == "POST" and path.startswith("/api/trading-return/experiments/") and path.endswith("/resume"):
                 identifier = unquote(path[len("/api/trading-return/experiments/"):-len("/resume")].rstrip("/"))
                 if not identifier or "/" in identifier or data:
@@ -1010,7 +1167,7 @@ class NewsHandler(BaseHTTPRequestHandler):
 class LocalNewsServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, store):
+    def __init__(self, address, store, gold_database=None):
         from newsdesk.benchmark import BenchmarkStore
         from newsdesk.daily_update import run_futures_update
         from newsdesk.evaluation import EvaluationManager
@@ -1019,16 +1176,27 @@ class LocalNewsServer(ThreadingHTTPServer):
         from newsdesk.experiments import ExperimentStore
 
         self.store = store
+        self.news_archive = NewsArchive(store.path, gold_database)
         self._research_cache = None
         self._research_cache_at = 0.0
         from newsdesk.source_maintenance import SourceMaintenance
         self.sources = SourceMaintenance(store.path.parent)
-        self.market_data = MarketData(cache_dir=store.path.parent / "market")
+        from newsdesk.main_market import MainMarketData
+        self.market_data = MainMarketData(cache_dir=store.path.parent / "market")
+        from newsdesk.macro_data import MacroData
+        self.macro_data = MacroData(cache_dir=store.path.parent / "indicators")
         self.market_indicators = MarketIndicators(
             self.market_data, SupplementalData(cache_dir=store.path.parent / "market" / "supplemental"),
         )
-        self.benchmarks = BenchmarkStore(store.path.parent / "benchmark", self.market_data)
-        self.evaluations = EvaluationManager(store.path.parent / "evaluations", self.benchmarks, store)
+        self.benchmarks = BenchmarkStore(store.path.parent / "benchmark", self.market_data,
+                                         continuous_market=self.market_data.continuous_market)
+        from newsdesk.bmk_catalog_migration import ensure_catalog
+        ensure_catalog(self.benchmarks)
+        # Frozen files and publication pointers are atomic. Independent read-only
+        # views keep BMK presentation outside long watchdog/history scan locks.
+        self.trading_return_benchmarks = {mode: BenchmarkStore(store.path.parent / "benchmark")
+                                          for mode in ('backtest', 'live')}
+        self.evaluations = EvaluationManager(store.path.parent / "evaluations", self.benchmarks, self.news_archive)
         self.memory_evaluations = MemoryEvaluationManager(store.path.parent / "memory-evaluations")
         self.live_predictions = AutomaticLivePredictions(self.evaluations.root, self.benchmarks, store.path)
         self.experiments = ExperimentStore(store.path.parent, self.benchmarks, store.path, self.evaluations)
@@ -1053,19 +1221,22 @@ class LocalNewsServer(ThreadingHTTPServer):
     def server_close(self):
         self.live_predictions.stop()
         self.experiments.stop()
+        self.evaluations.close()
         self.updates.stop()
         self.market_indicators.close()
         super().server_close()
 
 
-def create_server(host="127.0.0.1", port=8765, database=DEFAULT_DATABASE, seed_demo=True):
+def create_server(host="127.0.0.1", port=8765, database=DEFAULT_DATABASE, seed_demo=True, gold_database=None):
     if host not in {"127.0.0.1", "localhost"}:
         raise ValueError("服务只允许绑定 127.0.0.1 或 localhost")
-    return LocalNewsServer((host, port), NewsStore(database, seed_demo=seed_demo))
+    if gold_database is None and Path(database).resolve() == DEFAULT_DATABASE.resolve():
+        gold_database = GOLD_DATABASE
+    return LocalNewsServer((host, port), NewsStore(database, seed_demo=seed_demo), gold_database=gold_database)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="原油新闻本地研究台")
+    parser = argparse.ArgumentParser(description="Future Signal · 共享新闻与策略评估工作台")
     parser.add_argument("--host", default="127.0.0.1", choices=["127.0.0.1", "localhost"])
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
@@ -1080,7 +1251,7 @@ def main():
         # it through the same cleanup as Ctrl+C, including the news subprocess.
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop_service)
-    print("OIL / SIGNAL · 原油新闻研究台", flush=True)
+    print("Future Signal · 共享新闻与策略评估工作台", flush=True)
     print("Local: http://localhost:{}/".format(server.server_port), flush=True)
     print("Database: {}".format(args.database.resolve()), flush=True)
     print("按 Ctrl+C 停止服务。", flush=True)

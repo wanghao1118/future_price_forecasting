@@ -1,0 +1,113 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>黄金与原油期货交易台规则 · 通用分享版 v0.2</title><style>
+:root{color-scheme:light;--ink:#192d32;--muted:#52656a;--line:#d5e1df;--accent:#245c5a;--tint:#edf4f2;--note:#f7f3e8}
+*{box-sizing:border-box}
+html{background:#f0f4f3;color:var(--ink);font:16px/1.8 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0}
+main{max-width:1040px;margin:30px auto 56px;background:#fff;border-top:5px solid var(--accent);padding:clamp(22px,5vw,64px);box-shadow:0 4px 30px #18332f0d}
+header{padding-bottom:1.5em;border-bottom:1px solid var(--line)}
+.meta{color:var(--muted);font-size:.85rem;letter-spacing:.04em;margin:0 0 .7em}
+h1,h2,h3{line-height:1.43;text-wrap:pretty;letter-spacing:.005em}
+h1{font-size:clamp(1.85rem,4.5vw,3rem);margin:0 0 .45em;color:#173437}
+.lead{font-size:1.08rem;max-width:50em;margin:0;line-height:1.9}
+section{margin-top:2.25rem}
+h2{font-size:1.5rem;color:var(--accent);margin:0 0 .95rem;border-bottom:1px solid var(--line);padding-bottom:.38em}
+h3{font-size:1.08rem;margin:1.55rem 0 .45rem}
+p{margin:.7em 0}
+strong{font-weight:650;color:#173e3e}
+a{color:#255e70;text-decoration:underline;text-underline-offset:.18em;text-decoration-color:#86aeb5}
+a:focus-visible{outline:2px solid #1d6470}
+.table-wrap{margin:.75rem 0 1.1rem;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem;line-height:1.66}
+th,td{text-align:left;vertical-align:top;padding:.65em .8em;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+thead th{background:var(--tint);color:var(--accent);font-weight:650}
+tbody th{font-weight:600;color:#263e42;min-width:6.5em}
+.status{background:var(--note);border-left:3px solid #b08a3e;padding:.8em 1em;margin:1.2em 0 0;font-size:.95rem}
+.small{font-size:.86rem;color:var(--muted)}
+ol.changes{padding-left:1.3em}ol.changes li{margin:.35em 0}
+@media screen and (max-width:680px){html{background:white}main{margin:0;box-shadow:none;padding:24px 18px}header{padding-bottom:1.1rem}.lead{font-size:1rem}section{margin-top:1.8rem}table,tbody{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}tbody tr{display:block;padding:.7rem .8rem;border:1px solid var(--line);border-radius:5px;margin:.5rem 0}tbody th,tbody td{display:block;padding:0;border:0}tbody th{color:var(--accent);padding-bottom:.3rem}td+td{margin-top:.42rem}td::before{content:attr(data-label);display:block;font-size:.76rem;color:var(--muted)}}
+@page{size:A4 landscape;margin:14mm}
+@media print{html,body{background:#fff;font-size:10pt}main{margin:0;padding:0;box-shadow:none;max-width:none;border-top:0}h1{font-size:23pt}h2{font-size:15pt}h3{font-size:11pt}h2,h3{break-after:avoid}section{margin-top:1.3em}p{orphans:2;widows:2}table{font-size:8.5pt}thead{display:table-header-group}tr{break-inside:avoid}a{color:inherit}th,td{padding:.4em .55em}}
+</style></head><body><main>
+<header><p class="meta">通用分享版 v0.2 · 日频模拟盘 · 2026 年 11 月 23 日发布 · 取代 v0.1（2026 年 11 月 18 日）</p><h1>黄金与原油期货交易台规则</h1><p class="lead">每位参与者可提交自己的策略。黄金 AU、原油 SC、WTI 原油 CL、Brent 原油各设独立交易台，每种策略在所选品种上单独记账。同一品种内，各策略使用相同的资金、成交和费用参数。</p>
+<p class="status"><strong>效力与优先级。</strong> 本规则是各交易台计算手数、模拟成交、核算收益和比较策略的唯一口径。交易台实现、实验配置或策略文档与本规则不一致时，以本规则为准；确需偏离的，须在账本中逐项登记偏离内容和原因，偏离账本不与按本规则回放的账本合并排名。合约规格以各交易所官方合约细则为准，本文链接列于各节末尾。自发布之日起新建的实验适用 v0.2；此前按 v0.1 完成的账本照原口径存档，不追溯重算。</p></header>
+
+<section><h2>一、交易参数</h2>
+<h3>合约与交易成本</h3>
+<div class="table-wrap"><table><thead><tr><th scope="col">参数</th><th scope="col">沪金 AU · 上期所</th><th scope="col">原油 SC · 上海国际能源交易中心</th><th scope="col">WTI 原油 CL · NYMEX（CME Group）</th><th scope="col">Brent 原油 · ICE Futures Europe</th></tr></thead><tbody>
+<tr><th scope="row">计价币种</th><td data-label="沪金 AU">人民币</td><td data-label="原油 SC">人民币</td><td data-label="WTI 原油 CL">美元</td><td data-label="Brent 原油">美元</td></tr>
+<tr><th scope="row">合约乘数 / 最小变动价位</th><td data-label="沪金 AU">1,000 克/手；每跳 0.02 元/克，即 20 元/手</td><td data-label="原油 SC">1,000 桶/手；每跳 0.1 元/桶，即 100 元/手</td><td data-label="WTI 原油 CL">1,000 桶/手；每跳 0.01 美元/桶，即 10 美元/手</td><td data-label="Brent 原油">1,000 桶/手；每跳 0.01 美元/桶，即 10 美元/手</td></tr>
+<tr><th scope="row">基准滑点</th><td data-label="沪金 AU">开、平仓各 1 跳；往返 <strong>40 元/手</strong></td><td data-label="原油 SC">开、平仓各 1 跳；往返 <strong>200 元/手</strong></td><td data-label="WTI 原油 CL">开、平仓各 1 跳；往返 <strong>20 美元/手</strong></td><td data-label="Brent 原油">开、平仓各 1 跳；往返 <strong>20 美元/手</strong></td></tr>
+<tr><th scope="row">压力情景滑点</th><td data-label="沪金 AU">开、平仓各 2 跳；往返 <strong>80 元/手</strong></td><td data-label="原油 SC">开、平仓各 2 跳；往返 <strong>400 元/手</strong></td><td data-label="WTI 原油 CL">开、平仓各 2 跳；往返 <strong>40 美元/手</strong></td><td data-label="Brent 原油">开、平仓各 2 跳；往返 <strong>40 美元/手</strong></td></tr>
+<tr><th scope="row">交易所手续费</th><td data-label="沪金 AU">按交易日、合约及开仓／平今／平昨分别取值</td><td data-label="原油 SC">按交易日、合约及开仓／平今／平昨分别取值</td><td data-label="WTI 原油 CL">按 NYMEX 当期费率表取交易与清算费；缺失时模拟默认每手每边 1.50 美元</td><td data-label="Brent 原油">按 ICE Futures Europe 当期费率表取交易与清算费；缺失时模拟默认每手每边 1.50 美元</td></tr>
+<tr><th scope="row">期货公司加收</th><td data-label="沪金 AU">有账户费率时取实际值；模拟默认每手每边 2 元</td><td data-label="原油 SC">有账户费率时取实际值；模拟默认每手每边 2 元</td><td data-label="WTI 原油 CL">有账户费率时取实际值；模拟默认每手每边 2 美元</td><td data-label="Brent 原油">有账户费率时取实际值；模拟默认每手每边 2 美元</td></tr>
+<tr><th scope="row">当日开平一手的总成本示例</th><td data-label="沪金 AU"><strong>64 元</strong>（基准）／<strong>104 元</strong>（压力）</td><td data-label="原油 SC"><strong>224 元</strong>（基准）／<strong>424 元</strong>（压力）</td><td data-label="WTI 原油 CL"><strong>27 美元</strong>（基准）／<strong>47 美元</strong>（压力）</td><td data-label="Brent 原油"><strong>27 美元</strong>（基准）／<strong>47 美元</strong>（压力）</td></tr>
+<tr><th scope="row">涨跌幅限制</th><td data-label="沪金 AU">按上期所当日涨跌停板</td><td data-label="原油 SC">按能源中心当日涨跌停板</td><td data-label="WTI 原油 CL">无固定涨跌停板，适用 CME 动态熔断</td><td data-label="Brent 原油">无日涨跌停板</td></tr>
+<tr><th scope="row">交割方式</th><td data-label="沪金 AU">实物交割</td><td data-label="原油 SC">实物交割</td><td data-label="WTI 原油 CL">实物交割（俄克拉何马州库欣）</td><td data-label="Brent 原油">EFP 交割，可选按 ICE Brent 指数现金结算</td></tr>
+</tbody></table></div>
+<p><strong>成本示例口径。</strong> 2026 年 11 月 17 日，AU2612 和 SC2701 的一般持仓交易所手续费均为开仓 20 元/手、平今 0 元/手。按模拟公司加收计算，一手往返手续费均为 24 元，因此基准成本是 AU 的 40 + 24 = 64 元、SC 的 200 + 24 = 224 元。WTI 与 Brent 按模拟默认值计算，一手往返手续费为（1.50 + 2）× 2 = 7 美元，基准成本为 20 + 7 = 27 美元，压力成本为 40 + 7 = 47 美元；按 2026 年 11 月 20 日人民币对美元中间价 6.7131 折算，分别约为 181.25 元和 315.52 元。换日期、合约或平仓方式后，重新取相应费率。账户费率若已包含交易所费用，直接采用含费总额。历史费率缺失的成交标记为待结算，补齐后再计净收益。外盘的“模拟默认”值只在取不到交易所当期费率时使用，账本须注明。</p>
+<p class="small"><a href="https://www.shfe.com.cn/data/busiparamdata/future/Settlement20261117.dat">上期所当日结算参数</a> · <a href="https://www.shfe.com.cn/products/futures/metal/ferrousandpreciousmetal/au_f/">上期所黄金合约</a> · <a href="https://www.ine.cn/products/futures/energyandchemical/sc_f/manual/202004/W020250324349642962356.pdf">能源中心原油合约</a> · <a href="https://www.cmegroup.com/markets/energy/crude-oil/light-sweet-crude.contractSpecs.html">CME WTI 原油合约细则</a> · <a href="https://www.cmegroup.com/company/clearing-fees.html">CME 交易与清算费率表</a> · <a href="https://www.ice.com/products/219">ICE Brent 原油合约细则</a> · <a href="https://www.ice.com/publicdocs/ICE_Brent_Specs_CH.pdf">ICE Brent 合约规格（中文）</a></p>
+
+<h3>外币计价品种的折算</h3>
+<p>四个交易台统一以人民币记账。WTI 与 Brent 的成交、盈亏、手续费和滑点先按美元计算，再按<strong>结算日</strong>中国外汇交易中心受权公布的人民币对美元汇率中间价折算入账；结算日为中国非工作日的，取此前最近一个公布日的中间价。保证金占用和名义敞口按同一中间价折算。汇率只用于记账折算，不另行模拟汇兑成本或汇率对冲。账本同时保留美元原值，便于与交易所数据核对。</p>
+<p class="small"><a href="https://www.chinamoney.com.cn/chinese/bkccpr/">中国外汇交易中心 · 人民币汇率中间价</a></p>
+
+<h3>资金、仓位与交易时间</h3>
+<div class="table-wrap"><table><thead><tr><th scope="col">参数</th><th scope="col">四个品种分别执行</th></tr></thead><tbody>
+<tr><th scope="row">本金与记账币种</th><td data-label="四个品种分别执行">每个品种的每条模拟路径从 <strong>500 万元人民币</strong>起步。各自使用本账本上日结算权益，资金与风险额度独立。外币品种的权益同样以人民币计。</td></tr>
+<tr><th scope="row">仓位模式</th><td data-label="四个品种分别执行"><strong>固定一手</strong>与<strong>标准风险仓位</strong>分别回放同一串信号。标准版每日波动预算为本账本上日权益的 <strong>0.5%</strong>。</td></tr>
+<tr><th scope="row">波动估计</th><td data-label="四个品种分别执行">同一月份合约，取最近 <strong>20 个已完成交易日</strong>的「出场参考价 − 入场参考价」样本标准差。AU、SC 即「收盘价 − 开盘价」；WTI、Brent 即「结算价 − 开盘价」。</td></tr>
+<tr><th scope="row">敞口与保证金</th><td data-label="四个品种分别执行">总名义敞口不超过上日权益的 <strong>100%</strong>，保证金占用不超过 <strong>30%</strong>。AU、SC 按合约、日期和方向取期货公司适用保证金率；仅有交易所数据时，模拟采用交易所保证金率 <strong>加 3 个百分点</strong>。WTI、Brent 取清算所（CME Clearing、ICE Clear Europe）公布的当期每手初始保证金；仅有清算所数据时，模拟按其 <strong>1.3 倍</strong>计，再按中间价折成人民币。</td></tr>
+<tr><th scope="row">可选事件情景</th><td data-label="四个品种分别执行">单独回放。各品种事先登记事件日历，若已知公告落在预计持仓时段，只有该品种的日预算降至 <strong>0.25%</strong>。WTI 与 Brent 的事件日历至少包括美国能源信息署（EIA）周度库存报告和 OPEC+ 会议。</td></tr>
+<tr><th scope="row">决策次数</th><td data-label="四个品种分别执行">每个交易日决策 <strong>1 次</strong>，只使用严格早于该品种数据截止点已公开的信息。各品种截止点见下表。</td></tr>
+<tr><th scope="row">开仓与退出</th><td data-label="四个品种分别执行">每条策略每品种每天最多开仓 <strong>1 次</strong>。按下表入场时点模拟入场、出场时点退出，期间不加仓、不反手。</td></tr>
+<tr><th scope="row">选月与换月</th><td data-label="四个品种分别执行">AU、SC：月初从交割月晚于当月的可开仓合约中，按上月末成交量选第一名，平手取较近月；自账户适用的最早减仓截止日前 <strong>2 个交易日</strong>起停开旧月，按上一交易日成交量重选合资格合约。WTI、Brent：从最后交易日晚于当月最后一个交易日的合约中，按上月末成交量选第一名，平手取较近月；自该合约最后交易日前 <strong>5 个交易日</strong>起停开，按上一交易日成交量重选。模拟盘不参与交割。</td></tr>
+<tr><th scope="row">行情口径</th><td data-label="四个品种分别执行">回放使用按上述规则选定的单一月份合约行情。只能取得连续合约行情时，须在账本注明数据商和换月方法，该账本只作参考，不进入正式排名。</td></tr>
+</tbody></table></div>
+
+<h3>各交易台的交易时钟（北京时间）</h3>
+<div class="table-wrap"><table><thead><tr><th scope="col">品种</th><th scope="col">数据截止</th><th scope="col">入场参考价</th><th scope="col">出场参考价</th><th scope="col">交易日归属</th></tr></thead><tbody>
+<tr><th scope="row">沪金 AU</th><td data-label="数据截止">有夜盘：20:30；无夜盘：日盘开盘前 30 分钟</td><td data-label="入场参考价">首个交易时段开盘价（常规为 21:00 夜盘）</td><td data-label="出场参考价">当日日盘收盘价（15:00）</td><td data-label="交易日归属">上期所日历，夜盘计入下一交易日</td></tr>
+<tr><th scope="row">原油 SC</th><td data-label="数据截止">有夜盘：20:30；无夜盘：日盘开盘前 30 分钟</td><td data-label="入场参考价">首个交易时段开盘价（常规为 21:00 夜盘）</td><td data-label="出场参考价">当日日盘收盘价（15:00）</td><td data-label="交易日归属">能源中心日历，夜盘计入下一交易日</td></tr>
+<tr><th scope="row">WTI 原油 CL</th><td data-label="数据截止">交易日开盘前 30 分钟：美国夏令时 05:30，冬令时 06:30</td><td data-label="入场参考价">CME Globex 交易日开盘价（纽约时间前一日 18:00；北京时间夏令时 06:00，冬令时 07:00）</td><td data-label="出场参考价">NYMEX 每日结算价（纽约时间 14:28–14:30 成交量加权均价；北京时间夏令时次日 02:30，冬令时次日 03:30）</td><td data-label="交易日归属">CME 日历，纽约时间前一日 18:00 至当日 17:00 为一个交易日</td></tr>
+<tr><th scope="row">Brent 原油</th><td data-label="数据截止">交易日开盘前 30 分钟：英国夏令时 07:30，冬令时 08:30</td><td data-label="入场参考价">ICE 交易日开盘价（伦敦时间 01:00；北京时间夏令时 08:00，冬令时 09:00）</td><td data-label="出场参考价">ICE 每日结算价（伦敦时间 19:28–19:30 加权均价；北京时间夏令时次日 02:30，冬令时次日 03:30）</td><td data-label="交易日归属">ICE 日历，伦敦时间 01:00 至 23:00 为一个交易日</td></tr>
+</tbody></table></div>
+<p>夜盘及中间休市均计入持仓时段。外盘出场使用交易所每日结算价，而不使用收盘最后一笔成交价，因为结算价有公开的计算方法、可复核，且是交易所盯市的依据。取不到结算价时可用数据商日 K 收盘价代替，账本须注明。美国和英国的夏令时切换日期不同，切换期间以交易所当地时间为准换算北京时间。涨跌停、动态熔断、持仓限额、开仓限额和账户交割限制按品种、日期和月份载入。</p>
+<p class="small"><a href="https://www.shfe.com.cn/services/calenderandholidays/tradinghours/">上期所交易时间</a> · <a href="https://www.ine.cn/services/calenderandholidays/tradinghours/">能源中心交易时间</a> · <a href="https://www.shfe.cn/regulation/ineregulation/businessmethods/riskcontrol/202607/t20260721_832649.html">能源中心风险控制细则</a> · <a href="https://www.cmegroup.com/trading-hours.html">CME 交易时间</a> · <a href="https://www.ice.com/publicdocs/Trading_Schedule.pdf">ICE 交易时间表</a></p>
+</section>
+
+<section><h2>二、策略如何接入</h2>
+<p>每条信号提交六项：<strong>策略标识、版本、交易日、合约月份、信号时间、方向</strong>。方向取做多、做空或空仓。参与者自行决定买卖条件；手数、模拟成交和净收益<strong>一律由交易台按本规则计算</strong>，策略不提交手数，也不提交平仓指令。策略主动空仓、信号缺失、数据无效及风控拒单分别记录。</p>
+<p>信号时间必须早于该品种的数据截止点。截止后提交或修改的信号视为过期，按信号缺失记录。</p>
+<p>同一策略的固定一手与风险仓位账本复用同一条信号。不同策略独立回放，即使在同一天、同一合约上方向相反，也各自结算。比较时统一回测区间、交易时钟、合约选择和成本参数。</p>
+</section>
+
+<section><h2>三、从信号到成交</h2>
+<p><strong>计算手数。</strong> 固定一手模式在有效多空信号下申请 1 手。风险仓位模式的一手波动风险（元）= 价格差的样本标准差 × 合约乘数 × 折算汇率（人民币计价品种取 1）；申请手数 = 日波动预算 ÷ 一手波动风险，向下取整。有效样本不足、波动为零或价格异常时，风险仓位取 0 手。波动预算衡量典型价格变动，跳空时实际亏损可能超过预算。</p>
+<p><strong>检查额度。</strong> 已有持仓和未撤开仓委托先占额度。最终手数取申请手数与名义敞口、保证金、持仓及开仓限额各自允许手数的最小值。盘前按最新可见结算价和最新中间价估算，开盘跳空使额度不足时减量或拒单。</p>
+<p><strong>模拟成交。</strong> 买入按参考价加滑点，卖出按参考价减滑点，开仓和平仓均适用。停牌、重复指令、信号过期或价格越界时拒单。不利方向封板、或动态熔断期间无法确认成交时，按未成交处理。未平头寸按结算价盯市并占用本台额度，撤销本台剩余开仓委托，下一可成交时点优先退出。行情或成交回报异常时暂停该台开仓，核清持仓和委托后恢复。</p>
+<p><strong>零价与负价。</strong> WTI 合约价格可以为零或负值，2020 年 4 月 20 日即将到期的 5 月合约结算价为 −37.63 美元/桶。参考价小于或等于 0 时，当日风险仓位取 0 手、不开新仓；已有持仓照常按结算价盯市，保证金不足时于下一可成交时点优先退出。按本规则换月的账本正常不会持有临近到期的合约，本条用于兜底。</p>
+<p class="small"><a href="https://www.fia.org/sites/default/files/2024-07/FIA_WP_AUTOMATED%20TRADING%20RISK%20CONTROLS_FINAL_0.pdf">FIA 自动交易风控最佳实践</a> · <a href="https://www.cftc.gov/MarketReports/StaffReportsAnalyses/index.htm">CFTC 关于 2020 年 4 月 20 日 WTI 交易的中期报告</a></p>
+</section>
+
+<section><h2>四、如何核算和比较收益</h2>
+<p><strong>已平仓净损益（元）=［方向 × 手数 × 合约乘数 ×（平仓模拟成交价 − 开仓模拟成交价）− 开仓手续费 − 平仓手续费］× 折算汇率。</strong> 做多方向为 +1，做空为 −1；人民币计价品种的折算汇率取 1。滑点已体现在两个模拟成交价中，费用栏另外扣除实际成交手数对应的手续费。</p>
+<p>例如，按上表 AU2612 基准成本，一手多头从开盘参考价到收盘参考价上涨 1 元/克，参考价毛利为 1,000 元。扣 40 元往返滑点和 24 元手续费后，<strong>净赚 936 元</strong>。若开收盘参考价相同，同一笔往返交易净亏 64 元。</p>
+<p>又如，按上表 WTI 基准成本，一手多头从开盘参考价到结算价上涨 1 美元/桶，参考价毛利为 1,000 美元。扣 20 美元往返滑点和 7 美元手续费后净赚 973 美元，按中间价 6.7131 折算<strong>净赚 6,531.85 元</strong>。若开盘参考价与结算价相同，同一笔往返交易净亏 27 美元，约 181.25 元。</p>
+<p>日收益率 = 当日结算后权益 ÷ 上日权益 − 1，权益包含未平持仓的盯市盈亏，外币品种按当日中间价折算。各品种、策略和仓位模式分别报告扣费净收益率、最大回撤、最大单日亏损、交易天数、累计手续费及滑点金额，并列基准和压力滑点的结果。平行回放的账本分别比较盈亏。</p>
+<p>各品种分别排名，不把不同品种的收益率相加或平均后排名。跨品种汇总只作参考，须同时列出各品种明细。</p>
+</section>
+
+<section><h2>五、v0.2 修订说明</h2>
+<ol class="changes">
+<li>新增 WTI 原油（NYMEX CL）与 Brent 原油（ICE）两个交易台，合约乘数、最小变动价位和费用均按各自交易所规则单独设定，不沿用 SC 参数。</li>
+<li>新增外币品种的折算规则：以结算日人民币对美元汇率中间价折算，四个交易台统一以人民币记账，账本同时保留美元原值。</li>
+<li>新增按品种列出的交易时钟表，明确各台的数据截止、入场参考价、出场参考价和交易日归属；外盘出场参考价取交易所每日结算价。</li>
+<li>补充 WTI、Brent 的选月与换月规则、保证金口径、涨跌幅限制、事件日历，以及零价和负价的处理。</li>
+<li>明确策略只提交方向，手数和平仓一律由交易台计算；信号须早于截止点提交，过期信号按缺失记录。</li>
+<li>明确行情口径：正式排名使用单一月份合约行情，连续合约回放只作参考。</li>
+<li>明确比较口径：各品种分别排名，跨品种汇总只作参考。</li>
+<li>新增“效力与优先级”说明：本规则是唯一结算口径，偏离本规则的账本须登记且不合并排名。</li>
+</ol>
+</section>
+</main></body></html>

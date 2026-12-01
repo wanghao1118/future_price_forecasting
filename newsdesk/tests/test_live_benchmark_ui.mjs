@@ -21,6 +21,7 @@ function harness(payload, {family = 'SC', mode = 'live', questions} = {}) {
     querySelector(selector) {return selector==='#research-workspace'?mountedRoot:null;},
   }};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   vm.runInContext(source.replace('global.OilResearch =', `global.liveBenchmarkTest = {
     setData(payload) {data=payload;},
     setView(family,selectedMode) {view={section:'benchmark',subsection:family,mode:selectedMode};page=1;},
@@ -108,7 +109,7 @@ export async function testLiveBenchmarkUI() {
   assert.deepEqual(headings,['具体问题','答案','状态','模型预测']);
   assert.equal(evaluateButton(html).present,false,'The unified model runner has no single-model submit button');
   for(const [id,row] of rendered) {
-    if(!row.includes('data-live-countdown'))assert.ok(row.includes('UTC+0'));
+    if(!row.includes('data-live-countdown'))assert.ok(row.includes('UTC+8'));
     assert.ok(!row.includes('benchmark-four-answer'),'Unsettled questions must not acquire numerical truth');
     assert.ok(!row.includes('MAE 0') && !row.includes('0.00%'),'Missing scores must never become zero');
     assert.equal((row.match(/<td\b/g)||[]).length,4);
@@ -232,7 +233,7 @@ export async function testLiveCountdownUI() {
   test.setNow('2026-11-03T12:30:00Z');
   const expired=test.html();
   const expiredRow=rows(expired).get('sc-current');
-  assert.ok(expiredRow.includes('提交截止') && expiredRow.includes('2026-11-03 12:30 UTC+0'));
+  assert.ok(expiredRow.includes('提交截止') && expiredRow.includes('2026-11-03 20:30 UTC+8'));
   assert.ok(!expiredRow.includes('data-live-countdown') && !expiredRow.includes('00:00:00'),
     'An expired question displays its UTC cutoff time instead of a zero countdown');
   test.setNow('2026-11-03T15:00:00Z');
@@ -321,7 +322,7 @@ export async function testLiveCountdownUI() {
   const visibility=timerTest.listeners.get('visibilitychange');
   assert.ok(visibility,'Returning to the page schedules an immediate wall-clock update');
   visibility();
-  assert.ok(statusCell.innerHTML.includes('提交截止') && statusCell.innerHTML.includes('2026-11-03 12:30 UTC+0'));
+  assert.ok(statusCell.innerHTML.includes('提交截止') && statusCell.innerHTML.includes('2026-11-03 20:30 UTC+8'));
   assert.ok(!statusCell.innerHTML.includes('data-live-countdown') && !statusCell.innerHTML.includes('00:00:00'));
   assert.equal(readyCount.textContent,'0');
   assert.equal(fullWrites,writesBeforeHidden,'Resuming a hidden page updates local nodes without replacing expanded content');

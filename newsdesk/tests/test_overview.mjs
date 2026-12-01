@@ -6,6 +6,7 @@ function harness(data,family='WTI',predictions=[],selectedDate='') {
   const source = fs.readFileSync(new URL('../static/benchmark.js',import.meta.url), 'utf8');
   const context = {window:{}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   vm.runInContext(source.replace('global.OilResearch =', `global.summaryTest = function(payload,family,predictions,selectedDate) {
     data=payload; view={section:'leaderboard',subsection:'overview',mode:'live'}; selectedRun='';
     overviewFamily=family; overviewDate=selectedDate;

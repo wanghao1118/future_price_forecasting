@@ -17,7 +17,7 @@ class ServiceTests(unittest.TestCase):
         configuration.start()
         self.addCleanup(configuration.stop)
 
-    def test_starts_both_servers_and_forwards_shutdown(self):
+    def test_starts_shared_server_and_indicator_gateway_and_forwards_shutdown(self):
         stop = threading.Event()
         stop.is_set = Mock(side_effect=[False, True])
         handlers = {}
@@ -41,11 +41,13 @@ class ServiceTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             service.main()
             self.assertEqual(spawn.call_count, 2)
+            self.assertIn('newsdesk.indicator_gateway', spawn.call_args_list[1].args[0])
             stop.wait.assert_called_once_with(0.5)
             oil.terminate.assert_called_once()
             gold.terminate.assert_called_once()
             self.assertFalse((Path(tmp) / 'server.pid').exists())
             self.assertFalse((Path(tmp) / 'gold-server.pid').exists())
+            self.assertFalse((Path(tmp) / 'indicator-gateway-worker.pid').exists())
             self.assertEqual((Path(tmp) / 'supervisor.lock').read_text(), '')
 
     def test_active_supervisor_prevents_duplicate_server(self):

@@ -83,6 +83,7 @@ function harness(payload) {
     }};
   const context = {window: {}, document, setInterval() {return 1;}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   // The public controller and delegated events run the production source as-is.
   vm.runInContext(fs.readFileSync(new URL('../static/benchmark.js', import.meta.url), 'utf8'), context);
   const controller = context.window.OilResearch;
@@ -134,8 +135,9 @@ function testAppSubtitleRange() {
   const element = {addEventListener() {}};
   const context = {localStorage:{getItem() {return null;},setItem() {}},
     document:{querySelector() {return element;},querySelectorAll() {return [];},addEventListener() {}},
-    window:{OilResearch:{getBenchmarkDateRange:() => range},scrollTo() {},addEventListener() {}}};
+    window:{location:{protocol:'http:'},OilResearch:{getBenchmarkDateRange:() => range},scrollTo() {},addEventListener() {}}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   const source = fs.readFileSync(new URL('../static/app.js',import.meta.url),'utf8');
   vm.runInContext(source.replace(/\ninitialize\(\);\s*$/, '\nwindow.rangeSubtitleTest = benchmarkV2Subtitle;\n'),context);
   assert.ok(context.window.rangeSubtitleTest().includes('2026-08-01 至 2026-09-30'),'An unbuilt v2 defaults to the expanded August–September range');
@@ -155,7 +157,7 @@ export async function testBenchmarkV2UI() {
   assert.equal(count(test.html), '57 / 57 题');
   assert.ok(rows(test.html).every(identifier => identifier.startsWith('v2-')));
   assert.ok(test.html.includes('2026 年 9 月') && !test.html.includes('2026 年 8—9 月'), 'A historical September-only dataset is labelled from its own manifest');
-  for (const text of ['回测 v2', '已知交易日限制', '预测交易日限制', '2026.09.01', '2026.09.30', '含首尾', 'UTC+0', 'WTI 18', 'Brent 19', 'SC 20']) {
+  for (const text of ['回测 v2', '已知交易日限制', '预测交易日限制', '2026.09.01', '2026.09.30', '含首尾', 'UTC+8', 'WTI 18', 'Brent 19', 'SC 20']) {
     assert.ok(test.html.includes(text), `The v2 scope and actual counts include ${text}`);
   }
   assert.ok(!test.html.includes('每品类回测窗口'), 'The v2 summary does not describe a rolling 30-day quota');

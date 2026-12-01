@@ -1,4 +1,4 @@
-"""Large news JSON remains readable through the read-only forwarding entry."""
+"""Public forwarding keeps reads safe and allows bounded experiment creation."""
 
 import gzip
 import http.client
@@ -13,6 +13,7 @@ from newsdesk import public_proxy
 
 class Upstream(BaseHTTPRequestHandler):
     calls = []
+    posts = []
     body = b'{"items":[{"body":"' + b"a" * (33 * 1024 * 1024) + b'"}],"total":1}'
 
     def do_GET(self):
@@ -31,8 +32,22 @@ class Upstream(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length)
+        type(self).posts.append((self.command, self.path, self.headers.get("Host"), body,
+                                 self.headers.get("Content-Type")))
+        response = b'{"status":"accepted"}'
+        self.send_response(201)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
     def log_message(self, *args):
         pass
+
+    do_DELETE = do_POST
 
 
 class QuietProxy(public_proxy.ReadOnlyProxy):
@@ -92,6 +107,17 @@ class FuturexUpstream(BaseHTTPRequestHandler):
 
 
 class PublicProxyTests(unittest.TestCase):
+    def test_delete_experiment_forwards_empty_body_as_json(self):
+        path = '/oil/api/trading-return/experiments/exp-0123456789ab'
+        status, headers, body = self.request(path, method='DELETE')
+        self.assertEqual(status, 201)
+        self.assertEqual(Upstream.posts[-1], ('DELETE', path[4:], '127.0.0.1:8765', b'{}', 'application/json'))
+
+    def test_delete_stays_limited_to_single_experiment(self):
+        for path in ('/oil/api/trading-return/experiments', '/oil/api/news/exp-0123456789ab',
+                     '/oil/api/trading-return/experiments/exp-0123456789ab/resume'):
+            self.assertEqual(self.request(path, method='DELETE')[0], 405)
+
     @classmethod
     def setUpClass(cls):
         cls.upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
@@ -113,10 +139,12 @@ class PublicProxyTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
-    def request(self, path, method="GET", encoding=None):
+    def request(self, path, method="GET", encoding=None, body=None, content_type=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.proxy.server_port, timeout=10)
         headers = {"Accept-Encoding": encoding} if encoding is not None else {}
-        connection.request(method, path, headers=headers)
+        if body is not None:
+            headers["Content-Type"] = content_type or "application/json"
+        connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()
         result = response.status, dict(response.getheaders()), response.read()
         connection.close()
@@ -155,6 +183,27 @@ class PublicProxyTests(unittest.TestCase):
                 self.assertEqual(status, 405)
                 self.assertEqual(headers["Allow"], "GET, HEAD")
         self.assertEqual(len(Upstream.calls), count)
+
+    def test_public_experiment_creation_forwards_bounded_json_body(self):
+        payload = b'{"name":"public-test","strategy_doc":{"filename":"gold-au-daily-strategy-v0.1.md","content":"# test"}}'
+        status, headers, body = self.request("/oil/api/trading-return/experiments", method="POST", body=payload)
+        self.assertEqual(status, 201)
+        self.assertEqual(headers["Content-Type"], "application/json; charset=utf-8")
+        self.assertEqual(body, b'{"status":"accepted"}')
+        self.assertEqual(Upstream.posts[-1], ("POST", "/api/trading-return/experiments", "127.0.0.1:8765", payload, "application/json"))
+
+    def test_public_experiment_creation_rejects_non_json_bodies(self):
+        before = len(Upstream.posts)
+        status, _, _ = self.request("/oil/api/trading-return/experiments", method="POST", body=b"{}", content_type="text/plain")
+        self.assertEqual(status, 415)
+        self.assertEqual(len(Upstream.posts), before)
+
+    def test_public_experiment_creation_keeps_other_methods_local_only(self):
+        before = len(Upstream.posts)
+        status, headers, _ = self.request("/oil/api/trading-return/experiments", method="PUT")
+        self.assertEqual(status, 405)
+        self.assertEqual(headers["Allow"], "GET, HEAD, POST")
+        self.assertEqual(len(Upstream.posts), before)
 
     def test_read_forward_still_strips_refresh_and_blocks_unknown_paths(self):
         self.request("/api/news?refresh=1&q=oil", method="HEAD")
@@ -226,7 +275,7 @@ class PublicProxyTests(unittest.TestCase):
 
     def test_oil_prefix_maps_assets_and_read_only_api_to_existing_backend(self):
         other_calls = (len(AnalysisUpstream.calls), len(FuturexUpstream.calls))
-        for suffix in ("", "index.html", "styles.css", "app.js", "contracts.js", "benchmark.js", "favicon.svg"):
+        for suffix in ("", "index.html", "styles.css", "time.js", "app.js", "contracts.js", "benchmark.js", "favicon.svg", "trading-rules-v0.2.html", "source-feasibility.json", "source-feasibility.csv", "api/trading-return/bmk/questions"):
             with self.subTest(suffix=suffix):
                 self.assertEqual(self.request("/oil/" + suffix)[0], 200)
                 self.assertEqual(Upstream.calls[-1], ("GET", "/" + suffix, "127.0.0.1:8765"))

@@ -17,6 +17,7 @@ function harness() {
     querySelectorAll(){return [];},addEventListener(){}};
   const context={window:{},document,setInterval(callback,milliseconds){timers.push({callback,milliseconds});return timers.length;}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   vm.runInContext(source.replace('global.OilResearch =',`global.predictionsTest={
     configure(config){options=config;}, initialize(config){initialize(config);},
     table:livePredictionsTable,open:openLivePredictions,load:loadLivePredictions,

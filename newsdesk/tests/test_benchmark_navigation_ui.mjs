@@ -107,6 +107,7 @@ function harness(payload) {
   const context = {window: {}, document, Date: TestDate,
     setInterval(callback, milliseconds) {timers.push({callback, milliseconds}); return timers.length;}};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../static/time.js', import.meta.url), 'utf8'), context);
   // Production source is executed unchanged: interactions use the same public
   // initialize/show entry points and registered DOM events as the application.
   vm.runInContext(fs.readFileSync(new URL('../static/benchmark.js', import.meta.url), 'utf8'), context);
