@@ -1,0 +1,79 @@
+{
+  "agent_workflow_version": "question-generation-evaluation-memory-leakage-v2",
+  "agents": [
+    {
+      "id": "question-generation-agent",
+      "name": "题目生成 Agent",
+      "role": "question_generation",
+      "execution": "宿主受控模板组装",
+      "description": "读取 BMK 的今日行情，填充截止时间、补充信息和要求输出，生成交给被测模型的完整题目。",
+      "inputs": [
+        "今日已知行情",
+        "宿主已核验的检索截止时间",
+        "本环境的输出契约",
+        "评估 Agent 提供的已结算账户快照与上一题结果"
+      ],
+      "outputs": [
+        "四行完整题目",
+        "UTC+8 截止时间",
+        "生成来源与账户依赖记录"
+      ],
+      "prompt_file": "prompts/question-generation.md"
+    },
+    {
+      "id": "evaluation-agent",
+      "name": "评估 Agent",
+      "role": "evaluation",
+      "execution": "宿主确定性规则计算",
+      "description": "锁定交易决策后，等待目标交易日真实行情，按规则核算账户并把结算快照交给题目生成 Agent。",
+      "inputs": [
+        "已锁定的模型输出",
+        "目标交易日已实现行情",
+        "上一笔已结算账户",
+        "固定交易规则"
+      ],
+      "outputs": [
+        "当日净收益与资金",
+        "累计手续费、滑点与回撤",
+        "供下一题使用的已结算账户快照"
+      ],
+      "prompt_file": "prompts/evaluation.md"
+    },
+    {
+      "id": "memory-leakage-agent",
+      "name": "记忆泄漏检查 Agent",
+      "role": "memory_leakage_check",
+      "model": "gpt-6.1-sol",
+      "execution": "作答锁定后的独立模型检查",
+      "description": "核对公开分析与本题实际提供的新闻，定位无来源的具体事实，按其对最终决策的影响打 1–5 分。",
+      "inputs": [
+        "已锁定的公开分析与最终决策",
+        "实际返回给作答模型的新闻片段",
+        "用于排除误报的已给题干、日历/时段、账户和指标"
+      ],
+      "outputs": [
+        "每题疑似泄漏内容及 1–5 分 JSON",
+        "检查状态、模型、输入哈希与评分口径"
+      ],
+      "protocol": "trading-public-analysis-memory-leakage-v3",
+      "score_rubric": {
+        "1": "附带背景数据，删除后基本不影响最终交易决策。",
+        "2": "次要支持数据，对置信度有轻微影响。",
+        "3": "重要支持数据，明显影响方向、空仓判断或决策置信度。",
+        "4": "主要决策依据，删除后很可能改变交易决策。",
+        "5": "决定性数据，直接决定做多、做空或空仓；删除后决策无法成立或可能反转。"
+      },
+      "prompt_file": "prompts/memory-leakage.md"
+    }
+  ],
+  "workflow": [
+    "首题：题目生成 Agent 读取初始资金与空仓账户，注入 v0.2 交易规则及方向信号输出契约。",
+    "被测模型只提交 direction（long、short、flat）及公开分析；宿主绑定信号身份与时间并锁定输出。",
+    "作答锁定后，记忆泄漏检查 Agent 核对公开分析与实际返回新闻；排除分析方法及已给数据，为无来源的具体事实打 1–5 分并逐题保存 JSON。",
+    "评估 Agent 按 v0.2 为每个品种分别计算固定一手、标准风险仓位的基准和压力滑点账本；未平头寸盯市并优先退出。",
+    "评估 Agent 将已结算账户快照交给题目生成 Agent，生成下一交易日题目；账户资金沿用结算结果。",
+    "回测在同一账户内按交易日串行推进；实盘等待上一题结算。上一题失败或未结算时阻止后续生成。"
+  ],
+  "dependency_description": "Env v6 沿用 v2 的先结算、后出题流程和账户隔离；每个品种的四条路径独立续接权益。上一题失败或缺少必要结算数据时，停止该账户后续出题。实际手数与退出由宿主按 v0.2 规则计算；历史四字段输出只读兼容。检索边界与工具权限继续使用现有流程；未核验与规则交易时钟一致的账本记录偏离。",
+  "implementation_note": "题目生成与交易结算由宿主执行；记忆泄漏检查额外调用 gpt-6.1-sol，只核对公开分析和模型已见证据，不读取目标日真值、不回传作答模型或改变交易得分。检查失败单独记录。"
+}

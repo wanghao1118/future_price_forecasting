@@ -1,0 +1,39 @@
+{
+  "service_id": "findesk_search_mcp",
+  "name": "findesk_search_mcp",
+  "implementation_file": "service.py",
+  "implementation_class": "FinDeskMCP",
+  "stdio_command": "python3 '/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/findesk_search_mcp/main.py'",
+  "stdio_argv": [
+    "python3",
+    "/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/findesk_search_mcp/main.py"
+  ],
+  "agents": [],
+  "prompt_files": [
+    "MODEL_GUIDE.md"
+  ],
+  "data_catalog": "catalog.json",
+  "field_reference": "FIELDS.md",
+  "public_contract": {
+    "id": "findesk_search_mcp",
+    "name": "findesk_search_mcp",
+    "kind": "read-only-provider-data",
+    "experiment_selectable": false,
+    "description": "只读供应商数据；提供可检索接口、参数、输出字段和覆盖限制，未通过历史可用时点审核。"
+  },
+  "credential_variables": [
+    "FINDESK_API_KEY"
+  ],
+  "directory_entries": 140,
+  "queryable_entries": 136,
+  "documented_field_definitions": 7598,
+  "tools": [
+    "findesk_list_datasets",
+    "findesk_describe_dataset",
+    "findesk_health",
+    "findesk_query",
+    "findesk_search_fields",
+    "findesk_list_capabilities"
+  ],
+  "catalog_sha256": "359b632c45f596f26cd622c9c145d9ab59c0dafa9715cc7a365e2d60f141e30f"
+}

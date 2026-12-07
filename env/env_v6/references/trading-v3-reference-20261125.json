@@ -1,0 +1,43 @@
+{
+  "version": "fixed-reference-snapshot-v1",
+  "reference_date": "2026-11-25",
+  "reference_expiry": "2027-01",
+  "historical_unchanged_verified": false,
+  "account_initial_capital": 5000000,
+  "company_margin_multiplier": 1.3,
+  "max_margin_ratio": 0.3,
+  "margins": {
+    "WTI": {
+      "policy": "fixed-reference-snapshot-v1",
+      "reference_date": "2026-11-25",
+      "reference_expiry": "2027-01",
+      "currency": "USD",
+      "clearing_initial_per_lot_long": 7613,
+      "clearing_initial_per_lot_short": 7931,
+      "source": "https://www.cmegroup.com/markets/energy/crude-oil/light-sweet-crude.margins.html",
+      "profile": "Non-HRP",
+      "initial_conversion_source": "https://www.cmegroup.com/solutions/risk-management/performance-bonds-margins.html"
+    },
+    "GC": {
+      "policy": "fixed-reference-snapshot-v1",
+      "reference_date": "2026-11-25",
+      "reference_expiry": "2027-01",
+      "currency": "USD",
+      "clearing_initial_per_lot_long": 21468,
+      "clearing_initial_per_lot_short": 21468,
+      "source": "https://www.cmegroup.com/markets/metals/precious/gold/margins",
+      "profile": "Non-HRP",
+      "initial_conversion_source": "https://www.cmegroup.com/solutions/risk-management/performance-bonds-margins.html"
+    },
+    "BRENT": {
+      "policy": "fixed-reference-snapshot-v1",
+      "reference_date": "2026-11-25",
+      "reference_expiry": "2027-01",
+      "currency": "USD",
+      "clearing_initial_per_lot_long": 11803.0,
+      "clearing_initial_per_lot_short": 8416.0,
+      "source": "https://www.ice.com/api/productguide/margin-rates/219/pdf",
+      "profile": "IRM2-indicative-single-contract-excludes-liquidity-charges"
+    }
+  }
+}

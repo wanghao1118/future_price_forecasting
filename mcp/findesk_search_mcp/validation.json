@@ -1,0 +1,52 @@
+{
+  "tested_at": "2026-12-07T08:12:43.269861+00:00",
+  "stdlib_tests_passed": 15,
+  "stdio_from_arbitrary_cwd": true,
+  "tools": [
+    "findesk_list_datasets",
+    "findesk_describe_dataset",
+    "findesk_health",
+    "findesk_query",
+    "findesk_search_fields",
+    "findesk_list_capabilities"
+  ],
+  "live_calls": [
+    {
+      "dataset_id": "global_macro_series",
+      "status": "ok"
+    },
+    {
+      "dataset_id": "field_dictionary",
+      "status": "partial",
+      "provider_row_count": 2
+    },
+    {
+      "dataset_id": "history",
+      "status": "ok",
+      "provider_row_count": 1,
+      "code_mappings": []
+    },
+    {
+      "dataset_id": "macro",
+      "status": "ok",
+      "provider_row_count": 1,
+      "code_mappings": [
+        {
+          "requested_id": "ffd.macro.fx.usdcny.central_parity",
+          "executed_query_code": "M002842089",
+          "unit": null,
+          "unit_status": "not_declared_in_metadata",
+          "source": "official_macro_series_dictionary"
+        }
+      ]
+    }
+  ],
+  "catalog_sha256": "359b632c45f596f26cd622c9c145d9ab59c0dafa9715cc7a365e2d60f141e30f",
+  "all_fields_account_verified": false,
+  "live_field_dictionary_after_metadata_fix": {
+    "status": "ok",
+    "returned_fields": 2,
+    "route_mappings_preserved": true,
+    "tested_at": "2026-12-07T08:14:24.340514+00:00"
+  }
+}

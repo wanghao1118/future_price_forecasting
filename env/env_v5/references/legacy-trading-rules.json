@@ -1,0 +1,34 @@
+{
+  "AU": {
+    "name": "沪金 AU",
+    "exchange": "上期所",
+    "currency": "CNY",
+    "unit": "克",
+    "contract_multiplier": 1000,
+    "tick_size": 0.02,
+    "base_slippage_ticks": 1,
+    "stress_slippage_ticks": 2,
+    "exchange_open_fee": 20.0,
+    "exchange_close_fee": 0.0,
+    "broker_fee_per_side": 2.0,
+    "initial_capital": 5000000.0,
+    "max_exposure_ratio": 1.0,
+    "margin_rate": 0.12
+  },
+  "SC": {
+    "name": "原油 SC",
+    "exchange": "上海国际能源交易中心",
+    "currency": "CNY",
+    "unit": "桶",
+    "contract_multiplier": 1000,
+    "tick_size": 0.1,
+    "base_slippage_ticks": 1,
+    "stress_slippage_ticks": 2,
+    "exchange_open_fee": 20.0,
+    "exchange_close_fee": 0.0,
+    "broker_fee_per_side": 2.0,
+    "initial_capital": 5000000.0,
+    "max_exposure_ratio": 1.0,
+    "margin_rate": 0.12
+  }
+}

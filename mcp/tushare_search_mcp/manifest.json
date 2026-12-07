@@ -1,0 +1,38 @@
+{
+  "service_id": "tushare_search_mcp",
+  "name": "tushare_search_mcp",
+  "implementation_file": "service.py",
+  "implementation_class": "TushareMCP",
+  "stdio_command": "python3 '/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/tushare_search_mcp/main.py'",
+  "stdio_argv": [
+    "python3",
+    "/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/tushare_search_mcp/main.py"
+  ],
+  "agents": [],
+  "prompt_files": [
+    "MODEL_GUIDE.md"
+  ],
+  "data_catalog": "catalog.json",
+  "field_reference": "FIELDS.md",
+  "public_contract": {
+    "id": "tushare_search_mcp",
+    "name": "tushare_search_mcp",
+    "kind": "read-only-provider-data",
+    "experiment_selectable": false,
+    "description": "只读供应商数据；提供可检索接口、参数、输出字段和覆盖限制，未通过历史可用时点审核。"
+  },
+  "credential_variables": [
+    "TUSHARE_TOKEN",
+    "TUSHARE_TOKEN_2"
+  ],
+  "directory_entries": 317,
+  "queryable_entries": 264,
+  "documented_field_definitions": 4070,
+  "tools": [
+    "tushare_list_datasets",
+    "tushare_describe_dataset",
+    "tushare_health",
+    "tushare_query"
+  ],
+  "catalog_sha256": "0728c305fcfcdea770df095ff1eb08ecbe4c565bae70a2fa6b1ed5a40ba892c0"
+}

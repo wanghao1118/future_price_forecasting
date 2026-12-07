@@ -3,8 +3,6 @@ __pycache__/
 .DS_Store
 
 # Local databases and generated run artifacts
-newsdesk/data/
-golddesk/data/
 *.db
 *.sqlite
 *.sqlite3
@@ -12,18 +10,29 @@ golddesk/data/
 *.sqlite-shm
 *.sqlite3-wal
 *.sqlite3-shm
-outputs/
-analysis/
-search-strategy/
-newsdesk/fixtures/
 ops/tencent-forward/analysis-forward-validation.json
 *.log
 
-# Local experiment records
-docs/exp05-exp06.md
-docs/env-v2-native-comparison.md
 
 # Private local configuration
 .env
 .env.*
 !.env.example
+
+# Local storage and archives excluded from source submissions
+/data_lake/
+/datalake/
+/tmp/
+/archived/
+/results/
+
+# Local benchmark data and experiment strategy artifacts
+/bmk/data/
+/strategy/search/
+/strategy/submitted/
+
+# Local news fixtures
+front_end/fixtures/
+
+# Local comparison notes moved with Env v2
+/env/env_v2/docs/env-v2-native-comparison.md

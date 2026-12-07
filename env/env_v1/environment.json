@@ -1,0 +1,33 @@
+{
+  "id": "env-v1",
+  "name": "Env v1",
+  "kind": "prediction",
+  "model": "gpt-6.1-sol",
+  "description": "日频预测环境。模型根据当日已知信息预测下一交易日的方向、涨跌幅和高低点。",
+  "metric_description": "方向准确率、涨跌幅 MAE、最高价 MAE、最低价 MAE。",
+  "output_schema": {
+    "direction": {
+      "label": "下一日涨跌方向",
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "flat"
+      ]
+    },
+    "return_pct": {
+      "label": "下一日涨跌幅",
+      "type": "number",
+      "unit": "percent"
+    },
+    "high": {
+      "label": "下一日最高价",
+      "type": "number"
+    },
+    "low": {
+      "label": "下一日最低价",
+      "type": "number"
+    }
+  },
+  "injection_prompt_file": "prompts/injection.md"
+}

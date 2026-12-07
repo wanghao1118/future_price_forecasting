@@ -1,0 +1,46 @@
+{
+  "id": "env00",
+  "name": "env00",
+  "protocol": "env00-indicators-close-direction-return-range-v1-utc-30m",
+  "metric": "accuracy_and_mae",
+  "metrics": [
+    "direction_accuracy",
+    "return_pct_mae",
+    "high_mae",
+    "low_mae"
+  ],
+  "modes": [
+    "backtest",
+    "live"
+  ],
+  "series_type": "dominant_continuous",
+  "news_policy": "disabled",
+  "network_search": false,
+  "tool_mode": "agent_initiated_indicators_only",
+  "search_tool": null,
+  "max_search_calls": 0,
+  "search_tools": [
+    "env00.search_indicators"
+  ],
+  "indicator_search_tool": "env00.search_indicators",
+  "max_indicator_calls": 8,
+  "retrieval_time_policy": "forecast-start-minus-30m-utc-v1",
+  "retrieval_buffer_minutes": 30,
+  "retrieval_timezone": "UTC",
+  "retrieval_boundary_basis": "frozen_forecast_session_start",
+  "reasoning_capture": "public_summary_only",
+  "description": "仅依据技术指标和题干日线预测；禁止联网与本地新闻搜索。",
+  "agents": [
+    {
+      "id": "time-gate-agent",
+      "name": "time gate agent",
+      "role": "逐次验证技术指标查询及召回；截止为预测区间开始前30分钟UTC。"
+    },
+    {
+      "id": "evaluation-agent",
+      "name": "evaluator agent",
+      "role": "提取四项预测：按次日收盘判断方向正确率，涨跌幅、高低点分别计算 MAE；实盘锁定预测后等待真值。"
+    }
+  ],
+  "historical_version_policy": "仅使用冻结技术指标，UTC30分钟时间门限。"
+}

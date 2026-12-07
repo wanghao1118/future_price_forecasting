@@ -1,0 +1,5 @@
+{
+  "required_prompts": [
+    "news-data-grounding.md"
+  ]
+}

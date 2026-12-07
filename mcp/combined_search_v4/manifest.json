@@ -1,0 +1,41 @@
+{
+  "service_id": "neodata-local-search-v4",
+  "name": "Combined Search MCP v4",
+  "implementation": "mcp.combined_search_v4.service.run_search",
+  "stdio_command": "python3 -m mcp.combined_search_v4 --database data_lake/local_news/news.sqlite3",
+  "agents": [
+    {
+      "name": "Local Time Gate：宿主冻结时间窗口的确定性核验",
+      "file": "agents/local_time_gate.py"
+    },
+    {
+      "name": "Search Agent：规划英文查询、根据通过审核的证据作答",
+      "file": "agents/search_agent.py"
+    },
+    {
+      "name": "Time Gate Agent：时间边界与语义／答案泄漏审核",
+      "file": "agents/time_gate.py"
+    }
+  ],
+  "prompt_files": [
+    "prompts/search-answer.md",
+    "prompts/search-plan.md",
+    "prompts/time-gate.md"
+  ],
+  "public_contract": {
+    "id": "neodata-local-search-v4",
+    "name": "Combined Search MCP v4",
+    "kind": "joint-news-question-agent",
+    "description": "输入研究问题，由 Search Agent 设计英文关键词、联合搜索本地新闻与 Neodata；Time Gate 过滤后仅将合规新闻交回 Search Agent，最后向作答模型返回带来源引用和未知项说明的问题答案。",
+    "prompt": "Provide a research question, not keywords. The Search Agent designs English keyword queries and searches the original Combined Search sources. Each query's news is filtered by the original timestamp and answer-leak Gate using the host's frozen target question and cutoff. Only approved news returns to the Search Agent, which answers the research question with source citations and explicit limitations. Never replace the frozen target question or cutoff. Up to 3 internal searches per research question and 8 per frozen case.",
+    "input_schema": {
+      "question": "Research question (string)",
+      "cutoff_utc": "date-time",
+      "limit": "1-8 per internal query"
+    },
+    "content_mode": "search_agent_answer"
+  },
+  "ownership": "Independent source copies. No symlinked Agent or cross-service Gate implementation.",
+  "data_storage": "Read existing data_lake sources; private receipts remain under results.",
+  "canonical_imports_only": true
+}

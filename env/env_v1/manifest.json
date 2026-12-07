@@ -1,0 +1,27 @@
+{
+  "environment_id": "env-v1",
+  "name": "Env v1",
+  "kind": "prediction",
+  "implementation": "env.env_v1.service",
+  "configuration": "environment.json",
+  "agents": [
+    {
+      "id": "question-generation-agent",
+      "file": "agents/question_generation.py"
+    },
+    {
+      "id": "evaluation-agent",
+      "file": "agents/evaluation.py"
+    }
+  ],
+  "scoring_implementation": "prediction.py",
+  "workflow_version": "question-generation-and-evaluation-v1",
+  "prompt_files": [
+    "prompts/evaluation.md",
+    "prompts/injection.md",
+    "prompts/question-generation.md"
+  ],
+  "ownership": "Independent environment specification, Agent classes, prompts and calculation code.",
+  "result_storage": "results/evaluations",
+  "historical_payloads_modified": false
+}

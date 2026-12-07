@@ -1,0 +1,32 @@
+{
+  "environment_id": "env-v2",
+  "name": "Env v2",
+  "kind": "trading",
+  "implementation": "env.env_v2.service",
+  "configuration": "environment.json",
+  "agents": [
+    {
+      "id": "question-generation-agent",
+      "file": "agents/question_generation.py"
+    },
+    {
+      "id": "evaluation-agent",
+      "file": "agents/evaluation.py"
+    },
+    {
+      "id": "memory-leakage-agent",
+      "file": "agents/memory_leakage.py"
+    }
+  ],
+  "scoring_implementation": "service.py + native_settlement.py",
+  "workflow_version": "v2-question-generation-evaluation-memory-leakage-v1",
+  "prompt_files": [
+    "prompts/evaluation.md",
+    "prompts/injection.md",
+    "prompts/memory-leakage.md",
+    "prompts/question-generation.md"
+  ],
+  "ownership": "Independent environment specification, Agent classes, prompts and calculation code.",
+  "result_storage": "results/evaluations",
+  "historical_payloads_modified": false
+}

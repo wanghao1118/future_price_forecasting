@@ -1,0 +1,7 @@
+{
+  "required_prompts": [
+    "news-data-grounding.md",
+    "non-indicator-information.md",
+    "macro-news-acquisition.md"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "agent_workflow_version": "question-generation-and-evaluation-v1",
+  "agents": [
+    {
+      "id": "question-generation-agent",
+      "name": "题目生成 Agent",
+      "role": "question_generation",
+      "execution": "宿主受控模板组装",
+      "description": "读取 BMK 的今日行情，填充截止时间、补充信息和要求输出，生成交给被测模型的完整题目。",
+      "inputs": [
+        "今日已知行情",
+        "宿主已核验的检索截止时间",
+        "本环境的输出契约"
+      ],
+      "outputs": [
+        "四行完整题目",
+        "UTC+8 截止时间",
+        "生成来源与账户依赖记录"
+      ],
+      "prompt_file": "prompts/question-generation.md"
+    },
+    {
+      "id": "evaluation-agent",
+      "name": "评估 Agent",
+      "role": "evaluation",
+      "execution": "宿主确定性规则计算",
+      "description": "锁定模型预测后，等待目标交易日真实答案，计算方向是否正确及三个数值误差。",
+      "inputs": [
+        "已锁定的模型输出",
+        "目标交易日已实现行情"
+      ],
+      "outputs": [
+        "方向是否正确",
+        "涨跌幅、最高价、最低价绝对误差",
+        "汇总指标"
+      ],
+      "prompt_file": "prompts/evaluation.md"
+    }
+  ],
+  "workflow": [
+    "题目生成 Agent 读取 BMK 今日行情和宿主检索边界，注入 Env v1 的预测输出契约。",
+    "被测模型预测下一交易日方向、涨跌幅、最高价、最低价，宿主锁定输出。",
+    "目标日行情可用后，评估 Agent 计算方向准确率与三个 MAE。",
+    "下一题独立生成，不要求先获得上一题得分，可以并行执行独立题目。"
+  ],
+  "dependency_description": "Env v1 没有跨题账户依赖。上一题尚未评分不影响下一题生成；真实答案只供评估 Agent 在预测锁定后读取，题目生成 Agent 不接收当前目标日真值。",
+  "implementation_note": "这两个 Agent 由宿主执行受控组装与规则计算，无需额外调用大模型；被测模型负责作答。"
+}

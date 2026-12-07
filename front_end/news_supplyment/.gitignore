@@ -1,0 +1,7 @@
+_audit/
+_state/
+*/data/
+*/raw/
+*.log
+*.pid
+

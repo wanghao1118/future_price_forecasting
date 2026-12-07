@@ -1,0 +1,23 @@
+{
+  "id": "env-v5",
+  "name": "Env v5",
+  "kind": "trading",
+  "model": "gpt-6.1-sol",
+  "description": "策略只提交多、空或空仓方向，沿用账户串行流程，按交易台规则 v0.2 对 AU、SC、WTI、Brent 独立结算。固定一手与标准风险仓位各自并列基准、压力滑点；缺少必要结算数据时等待补齐。分析必须依据实际返回的新闻数据；未查到的数据明确为未知，禁止脑补或自行补充。非指标信息必须来自实际新闻（或可由新闻推断），或属于五年内未变化的常识；否则必须标为未知。",
+  "metric_description": "按品种、仓位模式及滑点场景分别报告资金、净收益率、回撤、最大单日亏损、费用与交易天数。",
+  "output_schema": {
+    "direction": {
+      "label": "交易方向",
+      "type": "enum",
+      "values": [
+        "long",
+        "short",
+        "flat"
+      ]
+    }
+  },
+  "rules_version": "黄金与原油期货交易台规则-v0.2",
+  "rules_document_url": "trading-rules-v0.2.html",
+  "output_protocol": "env-v3-direction-v1",
+  "injection_prompt_file": "prompts/injection.md"
+}

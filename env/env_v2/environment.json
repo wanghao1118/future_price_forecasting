@@ -1,0 +1,48 @@
+{
+  "id": "env-v2",
+  "name": "Env v2",
+  "kind": "trading",
+  "model": "gpt-6.1-sol",
+  "description": "日频交易环境。模型每天根据题目和账户状态决定买多、买空、卖多、卖空或空仓，环境按规则核算收益。",
+  "metric_description": "最终资金、累计收益率、最大回撤、最大单日亏损、手续费、滑点和交易天数。",
+  "output_schema": {
+    "direction": {
+      "label": "下一日涨跌方向（多模型协调前置输出）",
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "flat"
+      ],
+      "optional": true
+    },
+    "direction_confidence": {
+      "label": "方向置信度",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "optional": true
+    },
+    "buy_long": {
+      "label": "买多手数",
+      "type": "integer",
+      "minimum": 0
+    },
+    "buy_short": {
+      "label": "买空手数",
+      "type": "integer",
+      "minimum": 0
+    },
+    "sell_long": {
+      "label": "卖多手数",
+      "type": "integer",
+      "minimum": 0
+    },
+    "sell_short": {
+      "label": "卖空手数",
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "injection_prompt_file": "prompts/injection.md"
+}

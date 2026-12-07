@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "findesk_search_mcp": {
+      "command": "/usr/bin/python3",
+      "args": ["/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/findesk_search_mcp/main.py"]
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "mcp": [
+    {
+      "id": "macro-factors-search",
+      "name": "Macro Factors Search",
+      "kind": "audited-macro-factors-search",
+      "experiment_selectable": true,
+      "experiment_provider": "AIHub",
+      "description": "统一查询全部金融指标、事件日历及原油库存、炼厂、进出口、分月结算和月差因子；按可用截止时间选择存档，由独立 agent 审核后返回。",
+      "prompt": "查询全部 Macro Factors。输入英文 factor_name、start_date 和 end_date。宿主默认使用当前可用截止时间；实验使用冻结截止时间。可选 data_cutoff 只能收紧边界。仅返回截止前本机已抓取并存档、且经独立时间泄漏审核 agent 放行的数据；不可用或审核失败时无数值。日期区间包括两端，月季数据按期末日期查询，事件按北京时间的发生日期查询。不等同于原始发布版本数据库。完整名称列表见 list_macro_factors。",
+      "input_schema": {
+        "factor_name": "string",
+        "start_date": "string",
+        "end_date": "string",
+        "data_cutoff": "精确截止时间，需明确时区；严格早于此时间",
+        "limit": "integer",
+        "offset": "integer"
+      },
+      "gateway_url": "http://localhost:18768/?mcp=macro-factors-search"
+    }
+  ]
+}

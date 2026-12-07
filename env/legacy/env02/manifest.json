@@ -1,0 +1,8 @@
+{
+  "environment_id": "env02",
+  "kind": "historical-retrieval-environment",
+  "policy": "policy.py",
+  "service": "service.py",
+  "public_env_server_entry": false,
+  "historical_compatibility": true
+}

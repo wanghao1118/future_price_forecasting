@@ -1,0 +1,27 @@
+{
+  "id": "env00-extend",
+  "name": "env00-extend",
+  "protocol": "env00-extend-memory-closed-book-v1",
+  "description": "记忆泄漏题库的独立闭卷环境，仅提供题干；time gate agent 禁止全部联网、新闻及技术检索，Codex CLI evaluator 独立判分。",
+  "benchmark_kind": "memory-leakage",
+  "metric": "accuracy",
+  "network_search": false,
+  "tools": [],
+  "model_input_fields": [
+    "question"
+  ],
+  "tool_mode": "closed_book_no_tools",
+  "agents": [
+    {
+      "id": "time-gate-agent",
+      "name": "time gate agent",
+      "role": "宿主强制禁用全部工具与检索，逐次校验模型请求和响应并保存回执。"
+    },
+    {
+      "id": "evaluator-agent",
+      "name": "evaluator agent",
+      "runner": "Codex CLI",
+      "role": "作答锁定后，用独立会话对照题干、参考答案和模型回答逐题判断正确与否。"
+    }
+  ]
+}

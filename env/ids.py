@@ -1,0 +1,11 @@
+ENV_V1 = "env-v1"
+ENV_V2 = "env-v2"
+ENV_V3 = "env-v3"
+ENV_V4 = "env-v4"
+ENV_V5 = "env-v5"
+ENV_V6 = "env-v6"
+ENV_V7 = "env-v7"
+V3_ENV_IDS = (ENV_V3, ENV_V4, ENV_V5, ENV_V6, ENV_V7)
+ENV_IDS = (ENV_V1, ENV_V2, ENV_V3, ENV_V4, ENV_V5, ENV_V6, ENV_V7)
+TRADING_ENV_IDS = (ENV_V2, *V3_ENV_IDS)
+LEGACY_ENV_IDS = {"eval-v1": ENV_V1, "eval-v2": ENV_V2, "eval-v3": ENV_V3, "eval-v4": ENV_V4, "eval-v5": ENV_V5, "eval-v6": ENV_V6, "eval-v7": ENV_V7}

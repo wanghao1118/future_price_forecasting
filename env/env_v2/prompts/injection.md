@@ -1,0 +1,1 @@
+这是日频交易环境。请输出 JSON，字段为 buy_long、buy_short、sell_long、sell_short，四个字段都是非负整数，表示手数。buy_long 与 buy_short 不得同时大于 0，sell_long 与 sell_short 不得同时大于 0。买多表示开多，买空表示开空，卖多表示平多，卖空表示平空；四项都为 0 表示当天不交易。环境会按固定资金、合约乘数、滑点、手续费、保证金和持仓限制计算每日净收益。

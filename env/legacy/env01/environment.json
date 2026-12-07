@@ -1,0 +1,47 @@
+{
+  "id": "env01",
+  "name": "env01",
+  "protocol": "env01-agent-search-close-direction-return-range-v5-utc-30m",
+  "metric": "accuracy_and_mae",
+  "metrics": [
+    "direction_accuracy",
+    "return_pct_mae",
+    "high_mae",
+    "low_mae"
+  ],
+  "modes": [
+    "backtest",
+    "live"
+  ],
+  "series_type": "dominant_continuous",
+  "news_policy": "local_crawled_only",
+  "network_search": false,
+  "tool_mode": "agent_initiated_local_search",
+  "search_tool": "env01.search_news",
+  "max_search_calls": 8,
+  "search_tools": [
+    "env01.search_news",
+    "env01.search_indicators"
+  ],
+  "indicator_search_tool": "env01.search_indicators",
+  "max_indicator_calls": 8,
+  "retrieval_time_policy": "forecast-start-minus-30m-utc-v1",
+  "retrieval_buffer_minutes": 30,
+  "retrieval_timezone": "UTC",
+  "retrieval_boundary_basis": "frozen_forecast_session_start",
+  "reasoning_capture": "public_summary_only",
+  "description": "主连日频回测与实盘预测；方向和涨跌幅按次日收盘计算。",
+  "agents": [
+    {
+      "id": "time-gate-agent",
+      "name": "time gate agent",
+      "role": "宿主固定预测区间开始前30分钟的UTC门限，逐次检查新闻与技术检索；模型无法修改门限。"
+    },
+    {
+      "id": "evaluation-agent",
+      "name": "evaluation agent",
+      "role": "提取四项预测：按次日收盘判断方向正确率，涨跌幅、高低点分别计算 MAE；实盘锁定预测后等待真值。"
+    }
+  ],
+  "historical_version_policy": "新运行按精确UTC首发/可用时刻筛选；历史运行保留冻结协议，正文历史版本未额外联网核验。"
+}

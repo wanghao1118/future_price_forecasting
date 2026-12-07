@@ -1,0 +1,1 @@
+请输出 JSON，字段为 direction、return_pct、high、low。direction 只能是 up、down 或 flat。return_pct 是百分数，high 和 low 是下一交易日最高价和最低价。

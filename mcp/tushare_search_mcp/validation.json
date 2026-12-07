@@ -1,0 +1,25 @@
+{
+  "tested_at": "2026-12-07T08:12:43.269861+00:00",
+  "stdlib_tests_passed": 15,
+  "stdio_from_arbitrary_cwd": true,
+  "tools": [
+    "tushare_list_datasets",
+    "tushare_describe_dataset",
+    "tushare_health",
+    "tushare_query"
+  ],
+  "live_calls": [
+    {
+      "dataset_id": "daily",
+      "status": "ok"
+    },
+    {
+      "dataset_id": "daily",
+      "status": "ok",
+      "provider_row_count": 1,
+      "returned_count": 1
+    }
+  ],
+  "catalog_sha256": "0728c305fcfcdea770df095ff1eb08ecbe4c565bae70a2fa6b1ed5a40ba892c0",
+  "all_fields_account_verified": false
+}

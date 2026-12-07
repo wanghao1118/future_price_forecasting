@@ -1,0 +1,35 @@
+{
+  "id": "env02",
+  "name": "env02",
+  "protocol": "env02-no-tools-close-direction-return-range-v1",
+  "metric": "accuracy_and_mae",
+  "metrics": [
+    "direction_accuracy",
+    "return_pct_mae",
+    "high_mae",
+    "low_mae"
+  ],
+  "modes": [
+    "backtest",
+    "live"
+  ],
+  "series_type": "dominant_continuous",
+  "news_policy": "disabled",
+  "network_search": false,
+  "tool_mode": "closed_book_no_tools",
+  "tools": [],
+  "search_tools": [],
+  "search_tool": null,
+  "indicator_search_tool": null,
+  "max_search_calls": 0,
+  "max_indicator_calls": 0,
+  "reasoning_capture": "public_summary_only",
+  "description": "仅提供题干与已知日线行情；不开放任何搜索或工具接口，仅由 evaluator agent 评分。",
+  "agents": [
+    {
+      "id": "evaluator-agent",
+      "name": "evaluator agent",
+      "role": "提取四项预测：按次日收盘判断方向正确率，涨跌幅、高低点分别计算 MAE；实盘锁定预测后等待真值。"
+    }
+  ]
+}

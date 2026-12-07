@@ -1,0 +1,42 @@
+{
+  "service_id": "neodata-local-search-v3",
+  "name": "Combined Search MCP v3",
+  "implementation": "mcp.combined_search_v3.service.run_search",
+  "stdio_command": "python3 -m mcp.combined_search_v3 --database data_lake/local_news/news.sqlite3",
+  "agents": [
+    {
+      "name": "Local Time Gate：宿主冻结时间窗口的确定性核验",
+      "file": "agents/local_time_gate.py"
+    },
+    {
+      "name": "Summary Agent：逐条摘要与原始数值核对",
+      "file": "agents/summary.py"
+    },
+    {
+      "name": "Time Gate Agent：时间边界与语义／答案泄漏审核",
+      "file": "agents/time_gate.py"
+    }
+  ],
+  "prompt_files": [
+    "prompts/summary.md",
+    "prompts/time-gate.md"
+  ],
+  "public_contract": {
+    "id": "neodata-local-search-v3",
+    "name": "Combined Search MCP v3",
+    "kind": "joint-news-search-summary",
+    "description": "继承原 Combined Search 的联合检索与 Time Gate；由独立模型逐条总结合规新闻，保留关键事件、数值、单位、统计期及不确定性，向作答模型返回每条新闻的摘要。",
+    "prompt": "Use English search keywords only. Translate concepts into English and transliterate names before calling any news search tool, even when the question or source news is in another language. Examples: crude oil inventories, gold demand, OPEC, Federal Reserve interest rates. Provide keywords, the full question and cutoff_utc. Search local news and Neodata behind the original timestamp and answer-leak gates. After filtering, a separate News Summary Agent summarizes every returned article independently. Returned summaries contain key information, qualifications and a verbatim source-data ledger preserving figures, dates, units and context. Cite the source and article id. Original full articles remain in private audit records; this tool returns per-article summaries.",
+    "input_schema": {
+      "keywords": "English keywords only (string, 1–256 characters)",
+      "question": "string",
+      "cutoff_utc": "date-time",
+      "limit": "1-8"
+    },
+    "content_mode": "per_article_summary",
+    "keywords_language": "en"
+  },
+  "ownership": "Independent source copies. No symlinked Agent or cross-service Gate implementation.",
+  "data_storage": "Read existing data_lake sources; private receipts remain under results.",
+  "canonical_imports_only": true
+}

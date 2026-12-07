@@ -1,0 +1,6 @@
+# 本环境的 Agent
+
+- `agents/question_generation.py`：题目生成 Agent
+- `agents/evaluation.py`：评估 Agent
+
+本目录中的类和实现是独立文件副本。`contract.json` 保存角色与依赖说明；角色提示词位于本环境的 `prompts/`。记忆检查的运行元数据从本环境对应的 Agent 读取。
