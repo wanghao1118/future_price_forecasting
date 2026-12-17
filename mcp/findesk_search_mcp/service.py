@@ -3,8 +3,12 @@ import json
 import re
 import urllib.parse
 from datetime import date
-from market_data_runtime import (CatalogServer, DataError, bounded, date_mismatches,
-                                 discovery_tools, iso_day, paginate, schema, tool, validate, validate_date_window)
+try:
+    from ..market_data_runtime import (CatalogServer, DataError, bounded, date_mismatches,
+                                      discovery_tools, iso_day, paginate, schema, tool, validate, validate_date_window)
+except ImportError:  # Independent absolute-path stdio entry point.
+    from market_data_runtime import (CatalogServer, DataError, bounded, date_mismatches,
+                                     discovery_tools, iso_day, paginate, schema, tool, validate, validate_date_window)
 
 
 class FinDeskMCP(CatalogServer):

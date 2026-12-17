@@ -1,5 +1,5 @@
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
 from pathlib import Path
 import uuid
 from .service import LocalNewsSearch
@@ -10,7 +10,7 @@ from front_end.trading_return import _case_for_cutoff, _public_articles
 def _run_local_search(question, cutoff, keywords, limit, family, store):
     case = _case_for_cutoff(question, cutoff, family, "trading-return-" + uuid.uuid4().hex[:12])
     articles = store.all()
-    audit_dir = RESULTS_ROOT / 'trading-return' / "local-search" / uuid.uuid4().hex
+    audit_dir = OPS_RUNTIME_ROOT / 'trading-return' / "local-search" / uuid.uuid4().hex
     search = LocalNewsSearch(case, articles, audit_dir, max_calls=1)
     recalled = search.search(keywords, limit)
     gated, gate = _apply_aihub_time_gate(question, cutoff, recalled.get("articles", []), audit_dir=audit_dir / "semantic-review")

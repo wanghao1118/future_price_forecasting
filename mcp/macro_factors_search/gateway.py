@@ -1,10 +1,11 @@
 """Live workbench gateway: add indicator MCP without restarting active workers.
 
 All existing application state and jobs remain owned by the original server.
-Only the indicator catalog entry and indicator test request are handled here.
+Indicator tests and read-only macro archive views are handled here. The
+original frontend can read those views without restarting its experiment owner.
 """
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
 
 from front_end.paths import APP_ROOT, PROJECT_ROOT
 import argparse
@@ -16,10 +17,12 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .service import MacroFactorsSearch, service_row
+from .service import MacroFactorsSearch, service_row, TOOL
+from mcp.indicator_search.service import IndicatorSearch, service_row as indicator_service_row
+from front_end.macro_data_api import PATHS as ARCHIVE_PATHS, read as read_archive
 
 DEFAULT_PORT = 18768
-STATE = RESULTS_ROOT / 'service'
+STATE = OPS_RUNTIME_ROOT / 'service'
 HOP_HEADERS = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
                'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length'}
 
@@ -27,9 +30,10 @@ HOP_HEADERS = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authoriz
 class Gateway(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port=DEFAULT_PORT, backend_port=8765, indicators=None):
+    def __init__(self, port=DEFAULT_PORT, backend_port=8765, indicators=None, contract_indicators=None):
         self.backend_port = backend_port
         self.indicators = indicators or MacroFactorsSearch()
+        self.contract_indicators = contract_indicators if contract_indicators is not None else IndicatorSearch()
         super().__init__(('127.0.0.1', port), Handler)
 
 
@@ -73,6 +77,13 @@ class Handler(BaseHTTPRequestHandler):
             self.response(dict(error='请求大小或格式无效'), 400)
             return
         path = urlsplit(self.path).path.rstrip('/')
+        if self.command in {'GET', 'HEAD'} and path in ARCHIVE_PATHS:
+            try:
+                value, status = read_archive(path, urlsplit(self.path).query)
+            except Exception:
+                value, status = dict(error='本地宏观数据档案暂不可用'), 503
+            self.response(value, status)
+            return
         if self.command == 'GET' and path == '/api/macro-factors-search/health':
             self.response(dict(status='ok', service='Macro Factors Search', backend_port=self.server.backend_port))
             return
@@ -82,11 +93,20 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, UnicodeError):
                 self.response(dict(error='请求不是有效 JSON'), 400)
                 return
+            if isinstance(data, dict) and data.get('server') == 'indicator-search':
+                if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
+                    self.response(dict(error='需要 application/json'), 415)
+                    return
+                try:
+                    self.response(self.server.contract_indicators.call({k:v for k,v in data.items() if k != 'server'}))
+                except Exception:
+                    self.response(dict(status='unavailable', rows=[], returned_count=0, reason='service_failed_closed'), 503)
+                return
             if isinstance(data, dict) and data.get('server') == 'macro-factors-search':
                 if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
                     self.response(dict(error='需要 application/json'), 415)
                     return
-                allowed = {'server', 'factor_name', 'start_date', 'end_date', 'data_cutoff', 'limit', 'offset'}
+                allowed = {'server', *TOOL['inputSchema']['properties']}
                 if set(data) - allowed:
                     self.response(dict(error='指标查询字段无效'), 400)
                     return
@@ -107,10 +127,12 @@ class Handler(BaseHTTPRequestHandler):
             changed = False
             if self.command == 'GET' and path == '/api/trading-return' and response.status == 200:
                 value = json.loads(payload)
-                if not any(row.get('id') == 'macro-factors-search' for row in value.get('mcp', [])):
-                    value['mcp'] = [*value.get('mcp', []), service_row()]
+                for row in (service_row(), indicator_service_row()):
+                    if not any(existing.get('id') == row['id'] for existing in value.get('mcp', [])):
+                        value['mcp'] = [*value.get('mcp', []), row]
+                        changed = True
+                if changed:
                     payload = json.dumps(value, ensure_ascii=False).encode('utf-8')
-                    changed = True
             self.send_response(response.status)
             for name, value in response.getheaders():
                 if name.lower() not in HOP_HEADERS | {'server', 'date', 'content-encoding' if changed else ''}:

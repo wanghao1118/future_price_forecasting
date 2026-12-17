@@ -1,0 +1,122 @@
+{
+  "service_id": "indicator-search",
+  "name": "Indicator Search",
+  "implementation": "mcp.indicator_search.service.IndicatorSearch",
+  "stdio_command": "python3 mcp/indicator_search/main.py",
+  "agents": [
+    {
+      "name": "Time Gate Agent：合约行情区间与截止时间审核",
+      "file": "agents/time_gate.py"
+    }
+  ],
+  "prompt_files": [
+    "prompts/time-gate.md"
+  ],
+  "public_contract": {
+    "id": "indicator-search",
+    "name": "Indicator Search",
+    "kind": "audited-contract-indicator-search",
+    "transport": "stdio",
+    "experiment_selectable": false,
+    "description": "按具体合约和时间区间查询 K 线、成交量、持仓量；独立 Time Gate Agent 审核后返回指标值列表。",
+    "prompt": "按具体月份合约名称或代码查询区间 K 线、成交量和持仓量。必填 contract_name、start_date、end_date、data_cutoff（含时区，严格早于该时间）。日期按来源交易日且包含两端；period 默认 1d。先调用 list_indicator_contracts 查看精确合约。仅返回完整周期且经独立 Time Gate Agent 放行的指标值列表；缺值保持 null，非法区间或审核失败无数值。历史行情可在截止后回溯获取，不保证历史原始版本或严格 PIT。",
+    "input_schema": {
+      "contract_name": "string",
+      "start_date": "string",
+      "end_date": "string",
+      "data_cutoff": "信息获取截止时间，必须明确时区；严格早于此时间",
+      "period": "string",
+      "indicators": "array",
+      "limit": "integer",
+      "offset": "integer"
+    },
+    "tools": [
+      {
+        "name": "indicator_search",
+        "description": "按具体月份合约名称或代码查询区间 K 线、成交量和持仓量。必填 contract_name、start_date、end_date、data_cutoff（含时区，严格早于该时间）。日期按来源交易日且包含两端；period 默认 1d。先调用 list_indicator_contracts 查看精确合约。仅返回完整周期且经独立 Time Gate Agent 放行的指标值列表；缺值保持 null，非法区间或审核失败无数值。历史行情可在截止后回溯获取，不保证历史原始版本或严格 PIT。"
+      },
+      {
+        "name": "list_indicator_contracts",
+        "description": "列出可查询的具体月份合约名称、代码、ID、周期及指标；不返回行情数值。"
+      }
+    ],
+    "client_config": {
+      "command": "python3",
+      "args": [
+        "/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/indicator_search/main.py"
+      ]
+    },
+    "experiment_note": "可独立调用及在工作台测试；尚未接入实验执行器的冻结行情适配。"
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "contract_name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160
+      },
+      "start_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "end_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "data_cutoff": {
+        "type": "string",
+        "format": "date-time",
+        "description": "信息获取截止时间，必须明确时区；严格早于此时间"
+      },
+      "period": {
+        "type": "string",
+        "enum": [
+          "1h",
+          "1d",
+          "1w",
+          "1M"
+        ],
+        "default": "1d"
+      },
+      "indicators": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "open_interest"
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 6,
+        "uniqueItems": true
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 240,
+        "default": 100
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000,
+        "default": 0
+      }
+    },
+    "required": [
+      "contract_name",
+      "start_date",
+      "end_date",
+      "data_cutoff"
+    ]
+  },
+  "ownership": "Independent source, agent and prompt; reuses the existing MarketData provider.",
+  "canonical_imports_only": true
+}

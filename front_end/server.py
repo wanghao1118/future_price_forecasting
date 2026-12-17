@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Future Signal: shared news, models and evaluation workbench."""
 
-from front_end.paths import LOCAL_NEWS_ROOT, RESULTS_ROOT
+from front_end.paths import LOCAL_NEWS_ROOT, RESULTS_ROOT, OPS_RUNTIME_ROOT
 
 from front_end.paths import news_catalog_path, storage_path
 
@@ -717,41 +717,19 @@ class NewsHandler(BaseHTTPRequestHandler):
                 self.json_response(manager.get_run(identifier))
             except (KeyError, FileNotFoundError, ValueError):
                 self.json_response({"error": "评估记录不存在"}, 404)
-        elif path == '/api/macro-factors/catalog':
-            from front_end.data_requirements import factor_catalog
-            self.json_response(factor_catalog(self.server.macro_data.catalog()['items']))
-        elif path == '/api/macro-news/library':
-            from front_end.macro_news_library import catalog as news_library_catalog
-            query=parse_qs(parsed.query)
-            try:
-                limit=int(query.get('limit',['10'])[0]);offset=int(query.get('offset',['0'])[0])
-                sort=query.get('sort',['published'])[0]
-                if not 1<=limit<=50 or not 0<=offset<=100000 or sort not in {'published','oldest','updated'}:raise ValueError()
-                self.json_response(news_library_catalog(query.get('q',[''])[0],query.get('source',[''])[0],
-                    query.get('family',[''])[0],query.get('requirement',[''])[0],sort,limit,offset))
-            except (ValueError,TypeError):self.json_response({'error':'Invalid news filters or pagination'},400)
+        elif path in {'/api/macro-factors/catalog', '/api/macro-factors/series', '/api/macro-news/library', '/api/macro-news/article', '/api/macro-news/series'}:
+            from front_end.macro_data_api import read as read_macro_archive
+            value, status = read_macro_archive(path, parsed.query)
+            self.json_response(value, status)
         elif path == '/api/macro-news/documents':
             from front_end.data_requirements import document_catalog
             self.json_response(document_catalog())
-        elif path == '/api/macro-news/article':
-            from front_end.macro_news_content import read_article
-            try:
-                self.json_response(read_article(parse_qs(parsed.query).get('id',[''])[0]))
-            except (OSError,ValueError,KeyError):
-                self.json_response({'error':'Local article body is not available'},404)
         elif path == '/api/data-requirements':
             from front_end.data_requirements import requirements
             self.json_response({'items': requirements()})
         elif path == '/api/macro-news/catalog':
             from front_end.macro_news import catalog
             self.json_response(catalog())
-        elif path == '/api/macro-news/series':
-            from front_end.macro_news import preview
-            query = parse_qs(parsed.query)
-            try:
-                self.json_response(preview(query.get('indicator',[''])[0],query.get('start_date',['1900-01-01'])[0],query.get('end_date',['9999-12-31'])[0]))
-            except (ValueError,KeyError):
-                self.json_response({'error':'Unknown Macro News indicator or invalid interval'},400)
         elif path == "/api/indicators":
             self.json_response(self.server.macro_data.catalog())
         elif path.startswith("/api/indicators/"):
@@ -822,7 +800,7 @@ class NewsHandler(BaseHTTPRequestHandler):
         elif path == "/api/source-coverage":
             from front_end.source_authority import coverage
             source_registry = json.loads(news_catalog_path('source_registry.json', ROOT).read_text(encoding='utf-8'))
-            settings_path = RESULTS_ROOT / 'settings.json'
+            settings_path = OPS_RUNTIME_ROOT / 'settings.json'
             settings = json.loads(settings_path.read_text(encoding='utf-8')) if settings_path.exists() else {}
             report = coverage(self.server.store.all(), source_registry, settings.get('jobs', {}).get('news', {}).get('summary'))
             self.json_response(dict(report, checked_at=now_iso()))
@@ -939,18 +917,27 @@ class NewsHandler(BaseHTTPRequestHandler):
                 except ValueError as error:
                     raise ValidationError(str(error))
             elif method == "POST" and path == "/api/trading-return/mcp-test":
+                if data.get('server') == 'indicator-search':
+                    from mcp.indicator_search.service import IndicatorSearch
+                    self.json_response(IndicatorSearch(self.server.market_data).call(
+                        {key: value for key, value in data.items() if key != 'server'}))
+                    return
                 if data.get('server') == 'macro-news-search':
                     from mcp.macro_news_search.service import MacroNewsSearch
                     self.json_response(MacroNewsSearch().call({k:v for k,v in data.items() if k!='server'}))
                     return
                 if data.get('server') == 'macro-factors-search':
-                    from mcp.macro_factors_search.service import MacroFactorsSearch
-                    allowed = {'server', 'factor_name', 'start_date', 'end_date', 'data_cutoff', 'limit', 'offset'}
+                    from mcp.macro_factors_search.service import MacroFactorsSearch, TOOL
+                    allowed = {'server', *TOOL['inputSchema']['properties']}
                     if set(data) - allowed:
-                        raise ValidationError('指标查询仅接受指标名称、日期区间、数据截止时间及分页字段')
+                        raise ValidationError('指标查询仅接受指标名称、合约、日期区间、数据截止时间及分页字段')
                     service = MacroFactorsSearch(self.server.macro_data)
                     self.json_response(service.call({k: v for k, v in data.items() if k != 'server'}))
                     return
+                if data.get("server") == "loca_lembedding_search":
+                    if "query" not in data or "keywords" in data:
+                        raise ValidationError("Local Embedding Search 需要英文 query")
+                    data["keywords"] = data.pop("query")
                 allowed = {"server", "question", "cutoff", "keywords", "limit", "family"}
                 question_search = data.get("server") == "neodata-local-search-v4"
                 required = {"server", "question", "cutoff"} | (set() if question_search else {"keywords"})
@@ -975,7 +962,8 @@ class NewsHandler(BaseHTTPRequestHandler):
                     raise ValidationError(str(error))
             elif method == "POST" and path == "/api/trading-return/experiments":
                 allowed = {"name", "submitter", "models", "mcp", "environment", "evaluator", "strategy_mode", "bmk", "strategy_doc", "prompt",
-                           "strategy_enabled", "generation_overrides", "retry_scope_by_progress", "dispatch_group", "dispatch_limit"}
+                           "strategy_enabled", "generation_overrides", "retry_scope_by_progress", "dispatch_group", "dispatch_limit",
+                           "news_review_policy", "local_news_snapshot"}
                 required = {"name", "submitter", "models", "mcp", "bmk"}
                 if set(data) - allowed or not required.issubset(data):
                     raise ValidationError("创建实验需要名称、提交人、模型、MCP 和 BMK；有策略实验还需策略文档")

@@ -1,4 +1,6 @@
 """Immutable Macro News experiment bundle and replayable time-gate receipts."""
+
+from env.runtime.results_layout import resolve_saved_path
 from pathlib import Path
 import json
 import front_end.macro_news as archive
@@ -14,7 +16,7 @@ def install(path,material):
     return dict(macro_news_manifest=str(file.resolve()),macro_news_manifest_sha256=archive.digest(bundle),macro_news_protocol=VERSION)
 
 def verify(context):
-    bundle=json.loads(Path(context['macro_news_manifest']).read_text())
+    bundle=json.loads(resolve_saved_path(context['macro_news_manifest']).read_text())
     if archive.digest(bundle)!=context['macro_news_manifest_sha256']:raise ValueError('macro_news_bundle_changed')
     return bundle
 

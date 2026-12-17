@@ -27,7 +27,14 @@ def environment_id(context):
 
 
 def allowed_tools(context):
-    return _policy(context).allowed_tools(context)
+    base = _policy(context).allowed_tools(context)
+    if environment_id(context) in NEWS_SEARCH_ENVIRONMENTS and context.get('market_data_manifest'):
+        from env.runtime.experiment_market_data import tool_names
+        base += tool_names(context)
+    if environment_id(context) in NEWS_SEARCH_ENVIRONMENTS and context.get('contract_indicator_manifest'):
+        from env.runtime.experiment_contract_indicators import tool_names
+        base += tool_names(context)
+    return base
 
 
 def tool_mode(context):

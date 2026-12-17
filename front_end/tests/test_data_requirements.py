@@ -44,6 +44,17 @@ class RequirementTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in result['indicators']],[numerical['id'],missing['id']])
         self.assertEqual(next(r for r in result['requirements'] if r['tag']=='Brent-1')['observed_series_count'],0)
 
+    def test_native_and_reviewed_body_entry_are_one_article_with_combined_tags(self):
+        native=dict(id='a',indicator='eia_explanatory_notes',family='WTI',url='https://example.test/shared',
+            current=True,title='Native reference',captured_at='2026-12-03T00:00:00Z',first_observed_at='2026-12-03T00:00:00Z')
+        reviewed=dict(native,id='b',indicator='oil_task_03',title='Reviewed release evidence',source_capture=None,
+            captured_at='2026-12-08T00:00:00Z',first_observed_at='2026-12-08T00:00:00Z')
+        with patch('front_end.macro_news.load',return_value=dict(documents=[native],source_updated_at='now')),patch('front_end.macro_news_content.extra_documents',return_value=[reviewed]),patch('front_end.macro_news_content.content_info',return_value={}):
+            docs=document_catalog()['documents']
+        self.assertEqual(len(docs),1);self.assertEqual(docs[0]['title'],'Reviewed release evidence')
+        self.assertEqual(docs[0]['requirement_tags'],['WTI-5','WTI-6'])
+        self.assertEqual(docs[0]['first_observed_at'],native['first_observed_at'])
+
     def test_event_captures_load_from_the_real_news_domain_without_changing_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)/'oil';root.mkdir();events=Path(directory)/'events';events.mkdir()
@@ -80,13 +91,16 @@ class RequirementTests(unittest.TestCase):
             lake=root/'data_lake'
             values=dict(APP_ROOT=app,PROJECT_ROOT=root,DATA_LAKE=lake,LOCAL_NEWS_ROOT=lake/'local_news',
                 MACRO_FACTORS_ROOT=lake/'macro_factors',MACRO_NEWS_ROOT=lake/'macro_news',
-                OIL_ROOT=lake/'macro_factors/oil',RESULTS_ROOT=root/'results',BMK_ROOT=root/'bmk/data')
+                OIL_ROOT=lake/'macro_factors/_metadata/source_archives/oil',RESULTS_ROOT=root/'results',BMK_ROOT=root/'bmk/data',
+                OPS_RUNTIME_ROOT=root/'ops/runtime',MACRO_METADATA_ROOT=lake/'macro_factors/_metadata',
+                MACRO_SOURCES_ROOT=lake/'macro_factors/_metadata/source_archives')
             with patch.multiple(paths,**values):
                 paths.ensure_workspace_layout();paths.ensure_workspace_layout()
                 with sqlite3.connect(str(paths.storage_path('news.sqlite3'))) as conn:conn.execute('create table smoke(id integer)')
                 self.assertTrue((lake/'local_news/news.sqlite3').is_file())
-                self.assertEqual(paths.storage_path('indicators'),lake/'macro_factors/indicators')
-                self.assertEqual(paths.storage_path('evaluations'),root/'results/evaluations')
+                self.assertEqual(paths.storage_path('indicators'),lake/'macro_factors/_metadata/source_archives/indicators')
+                self.assertEqual(paths.storage_path('evaluations'),root/'ops/runtime/evaluations')
                 self.assertFalse((app/'data').exists())
+                self.assertEqual({p.name for p in (lake/'macro_factors').iterdir()},{'_metadata'})
                 self.assertFalse(any(p.is_symlink() for p in root.rglob('*')))
                 self.assertEqual({p.name for p in lake.iterdir()},{'local_news','macro_factors','macro_news'})

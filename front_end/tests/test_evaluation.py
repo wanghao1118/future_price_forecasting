@@ -142,6 +142,26 @@ class EvaluationAgentTest(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
         sleep.assert_called_once_with(5)
 
+    def test_upstream_auth_route_retries_once_but_project_quota_does_not(self):
+        predictor=AIHubPricePredictor('deepseek-v4-pro',api_key='fixture-key')
+        payload={'model':predictor.model}
+        for code in ('HTTP 401，3001','HTTP 402，3005'):
+            with self.subTest(code=code), \
+                 mock.patch.object(predictor,'_request_impl',side_effect=[RuntimeError('AIHub 返回错误（'+code+'）'),({'ok':True},'trace')]) as request, \
+                 mock.patch('env.runtime.evaluation.time.sleep') as sleep:
+                self.assertEqual(predictor._request(payload),({'ok':True},'trace'))
+                self.assertEqual(request.call_count,2);sleep.assert_called_once_with(5)
+                self.assertEqual(request.call_args_list[0],request.call_args_list[1])
+                self.assertEqual(predictor.api_key,'fixture-key')
+            with mock.patch.object(predictor,'_request_impl',side_effect=RuntimeError(code)) as request, \
+                 mock.patch('env.runtime.evaluation.time.sleep'):
+                with self.assertRaises(RuntimeError):predictor._request(payload)
+                self.assertEqual(request.call_count,2)
+        with mock.patch.object(predictor,'_request_impl',side_effect=RuntimeError('AIHub 返回错误（HTTP 401，2005）')) as request, \
+             mock.patch('env.runtime.evaluation.time.sleep') as sleep:
+            with self.assertRaises(RuntimeError):predictor._request(payload)
+            request.assert_called_once();sleep.assert_not_called()
+
     def test_response_read_timeout_retries_same_request_without_restart(self):
         predictor = AIHubPricePredictor("glm-5.3", api_key="fixture-key")
         payload = {"model": "glm-5.3", "messages": []}
@@ -168,6 +188,50 @@ class EvaluationAgentTest(unittest.TestCase):
             extract_forecast(block + "\n" + block)
         with self.assertRaises(ValueError):
             extract_forecast(output[:-20])
+
+    def test_publication_policy_reserves_last_turn_for_a_validated_answer(self):
+        for model in ('deepseek-v4-pro','gpt-6.1-sol'):
+            with self.subTest(model=model),tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);context=make_context(root)
+                context['case']['news_review_policy']='publication-cutoff-v1'
+                predictor=AIHubPricePredictor(model,api_key='fixture-key',max_rounds=2)
+                final=json.dumps(dict(forecast(),public_analysis={'analysis_document':'Public evidence and uncertainty.'}))
+                payloads=[]
+                def request(payload,protocol='chat'):
+                    payloads.append(copy.deepcopy(payload))
+                    if protocol=='responses':
+                        response=({'id':'resp-1','output':[{'type':'function_call','call_id':'call-1','name':'search_news','arguments':'{"keywords":"crude oil"}'}]}
+                                  if len(payloads)==1 else {'output':[{'type':'message','content':[{'type':'output_text','text':final}]}]})
+                    else:
+                        response={'choices':[{'message':({'content':None,'tool_calls':[{'id':'call-1','type':'function','function':{'name':'search_news','arguments':'{"keywords":"crude oil"}'}}]}
+                                                         if len(payloads)==1 else {'content':final})}]}
+                    return response,'trace'
+                with mock.patch.object(predictor,'_request',side_effect=request):
+                    raw=predictor.predict({'question':context['case']},root/'model',context)
+                self.assertEqual(extract_forecast(raw),forecast())
+                self.assertEqual(payloads[-1]['tool_choice'],'none')
+                transcript=read_json(root/'model/conversation.json')
+                self.assertTrue(any(t.get('source')=='tool_budget' for t in transcript['conversation']))
+
+    def test_unknown_tool_batch_is_not_executed_and_model_can_correct_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);context=make_context(root)
+            predictor=AIHubPricePredictor('deepseek-v4-pro',api_key='fixture-key',max_rounds=4)
+            def call(identifier,name):return {'id':identifier,'type':'function','function':{'name':name,'arguments':'{"keywords":"crude oil"}'}}
+            responses=[{'choices':[{'message':{'content':None,'tool_calls':[call('bad','invented_tool'),call('discarded','search_news')]}}]},
+                       {'choices':[{'message':{'content':None,'tool_calls':[call('good','search_news')]}}]},
+                       {'choices':[{'message':{'content':json.dumps(dict(forecast(),public_analysis={'analysis_document':'Public evidence.'}))}}]}]
+            payloads=[]
+            def request(payload,protocol='chat'):
+                payloads.append(copy.deepcopy(payload));return responses[len(payloads)-1],'trace'
+            with mock.patch.object(predictor,'_request',side_effect=request):
+                raw=predictor.predict({'question':context['case']},root/'model',context)
+            self.assertEqual(extract_forecast(raw),forecast())
+            trace=read_json(root/'model/conversation.json')
+            executed=[t for t in trace['conversation'] if t.get('type')=='tool_call']
+            self.assertEqual([t['tool_call_id'] for t in executed],['good'])
+            self.assertTrue(any(t.get('source')=='tool_validation' for t in trace['conversation']))
+            self.assertIn('invented_tool',payloads[1]['messages'][-1]['content'])
 
     def test_invalid_json_is_returned_to_model_for_bounded_format_correction(self):
         with tempfile.TemporaryDirectory() as directory:

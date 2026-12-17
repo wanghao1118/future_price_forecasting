@@ -1,6 +1,6 @@
 """Macro News MCP: indicator + statistical date range, with a host-bound time gate."""
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
 
 from front_end.paths import APP_ROOT, PROJECT_ROOT
 from collections import Counter
@@ -43,7 +43,7 @@ class LegacyMacroNewsSearch:
     def __init__(self,bundle=None,cutoff=None,directory=None,reviewer=None,target_date=None):
         self.bundle=bundle if bundle is not None else archive.load()
         self.cutoff=cutoff or archive.utcnow();archive.timestamp(self.cutoff)
-        self.directory=Path(directory or RESULTS_ROOT / 'macro-news-search')
+        self.directory=Path(directory or OPS_RUNTIME_ROOT / 'macro-news-search')
         self.reviewer=reviewer;self.target_date=target_date
         self.tool=TOOL
     def list(self):

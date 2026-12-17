@@ -15,6 +15,8 @@ LOCK=threading.RLock()
 _CACHE={}
 # Stable English identities translate labels, not values, units, dates or source vintages.
 LABELS={
+ 'eia_wti_fob':('EIA WTI Cushing Spot Price FOB','WTI','USD/barrel','daily'),
+ 'eia_brent_fob':('EIA Europe Brent Spot Price FOB','Brent','USD/barrel','daily'),
  'commercial_crude_ex_spr':('US commercial crude oil stocks excluding SPR','WTI','thousand barrels','weekly'),
  'cushing_crude_stocks':('Cushing commercial crude oil stocks','WTI','thousand barrels','weekly'),
  'refinery_crude_inputs':('US refinery net crude oil inputs','WTI','thousand barrels/day','weekly'),
@@ -55,12 +57,14 @@ UNITS={'千桶':'thousand barrels','千桶/日':'thousand barrels/day','thousand
 PROVIDERS={'聚源数据':'Juyuan Data','美国能源信息署(EIA)':'US Energy Information Administration',
  '日本石油协会':'Petroleum Association of Japan','欧佩克(OPEC)':'OPEC'}
 SCOPES={
+ 'eia_wti_fob':'EIA Cushing, Oklahoma WTI physical spot price, FOB, USD per barrel. Not futures open, close or settlement.',
+ 'eia_brent_fob':'EIA Europe Brent physical spot price, FOB, USD per barrel. Not an ICE futures settlement or fixed-month contract.',
  'naphtha_cracker':'Regional coverage and fixed sample are unverified; not a verified Asian cracker sample.',
  'middle_east_tanker_activity_proxy':'Modelled tanker activity. Cargoes are not identified as crude or naphtha; port coverage does not prove complete actual loadings.',
  'middle_east_crude_exports_monthly':'Monthly national exports, not two completed weekly windows of actual cargo loadings.',
  'country_crude_closing_stocks_monthly':'National total stocks may include government or strategic stocks; not global onshore commercial crude.',
  'asian_naphtha_imports_monthly_all_origins':'Monthly destination imports from all origins; not Middle East-to-Asia weekly loadings.',
- 'sc_refinery_major':'Fixed named Juyuan major-refinery series. Underlying sample methodology and changes are not independently verified.',
+ 'sc_refinery_major':'Use the same Juyuan weekly major-refinery crude distillation utilization series throughout. Series identity satisfies SC-2. A refinery roster is not required.',
  'china_major_refinery_cdu_oilchem63_candidate':'Original Oilchem current-week release, reported 63-refinery sample. Kept separate from Juyuan; matching observations do not certify identical samples. Previous-week revisions are not inferred.',
 }
 
@@ -116,6 +120,10 @@ def build(root=ROOT):
             spec['sources']=sorted(set(spec['sources'])|{provider})
             spec['source']='; '.join(spec['sources'])
             spec['source_urls']=sorted(set(spec['source_urls'])|source_urls)
+            if metric in {'eia_wti_fob','eia_brent_fob'}:
+                spec.update({key:data[key] for key in ('gap_detail','price_type','price_basis','source_series_code',
+                    'source_release_date','source_next_release_date','latest_source_date',
+                    'requested_date_start','requested_date_end') if key in data})
             exact_release=envelope.get('publisher_reported_release_at') or data.get('publisher_reported_release_at')
             observed=envelope['first_observed_at'];captured=envelope['captured_at'];timestamp(observed);timestamp(captured)
             rows=data.get('records',[])
@@ -158,12 +166,23 @@ def build(root=ROOT):
         if key not in series:
             name,family,unit,frequency=LABELS[key];series[key]=dict(id=key,name=name,family=family,unit=unit,frequency=frequency,
                 coverage='missing',scope='No verified series matching this exact definition is available. Related monthly/proxy series are not substitutes.',source='',source_urls=[],language='en',translation_version=VERSION)
+    if root.resolve() == OIL_ROOT.resolve():
+        from front_end.oil_gap_supplements import bundle as supplement_bundle
+        supplements = supplement_bundle(root.parent/'oil_supplements')
+        series.update({r['id']: r for r in supplements['indicators']})
+        for row in supplements['rows']:
+            points[digest(row)] = row
+        if supplements.get('updated_at'):
+            manifest['updated_at']=max(filter(None,[manifest.get('updated_at'),supplements['updated_at']]),key=timestamp)
     result=dict(version=VERSION,built_at=utcnow(),source_updated_at=manifest.get('updated_at'),indicators=sorted(series.values(),key=lambda r:(r['family'],r['name'])),
         rows=sorted(points.values(),key=lambda r:(r['indicator_id'],r['period_end'],r['available_at'])),documents=documents,invalid_capture_count=len(errors))
     return result
 
 def load(root=ROOT):
     root=Path(root);manifest=root/'latest_manifest.json';stamp=manifest.stat().st_mtime_ns if manifest.exists() else 0
+    if root.resolve() == OIL_ROOT.resolve():
+        from front_end.oil_gap_supplements import stamp as supplement_stamp
+        stamp = (stamp, supplement_stamp(root.parent/'oil_supplements'))
     with LOCK:
         cached=_CACHE.get(str(root))
         if not cached or cached[0]!=stamp:_CACHE[str(root)]=(stamp,build(root))
@@ -213,12 +232,22 @@ def select(bundle,indicator,start,end):
     spec=resolve(indicator,bundle)
     return spec,[r for r in bundle['rows'] if r['indicator_id']==spec['id'] and start<=r['period_end']<=end]
 
-def preview(indicator,start='1900-01-01',end='9999-12-31',limit=1000):
+def preview(indicator,start='1900-01-01',end='9999-12-31',limit=1000,*,offset=None,contract=''):
+    date.fromisoformat(start);date.fromisoformat(end)
+    if start>end or not 1<=limit<=1000 or offset is not None and not 0<=offset<=100000:
+        raise ValueError('invalid_interval_or_pagination')
     spec,rows=select(load(),indicator,start,end);latest={}
     for row in rows:
         key=(row['period_end'],canonical(row['dimensions']))
         if key not in latest or timestamp(row['available_at'])>timestamp(latest[key]['available_at']):latest[key]=row
     values=sorted(latest.values(),key=lambda x:(x['period_end'],canonical(x['dimensions'])))
-    return dict(status='ok',indicator=spec,rows=values[-limit:],total=len(values),
+    contracts=sorted({r.get('contract') or r.get('dimensions',{}).get('contract') for r in values
+                      if r.get('contract') or r.get('dimensions',{}).get('contract')})
+    if contract:
+        values=[r for r in values if (r.get('contract') or r.get('dimensions',{}).get('contract'))==contract]
+    return dict(status='ok',indicator=spec,rows=values[-limit:] if offset is None else values[offset:offset+limit],total=len(values),
+        limit=limit,offset=max(0,len(values)-limit) if offset is None else offset,contracts=contracts,contract=contract,
+        field_coverage={key:dict(present=sum(r.get(key) is not None for r in values),missing=sum(r.get(key) is None for r in values))
+                        for key in spec.get('output_fields',[]) if key not in {'field_units','missing_fields'}},
         period_coverage=period_coverage(values,spec.get('frequency')),view='current_archive',
         historical_time_gate_applied=False,time_note='Archive preview. Model-facing searches independently enforce the frozen as-of cutoff.')

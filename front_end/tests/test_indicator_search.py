@@ -51,7 +51,9 @@ class MacroFactorsSearchTests(unittest.TestCase):
         return self.search.call(args)
 
     def test_full_catalog_aliases_and_shared_factor_codes(self):
-        self.assertEqual(len(self.search.list()['indicators']), 421)
+        from mcp.macro_factors_search.factors.individual import DEFINITIONS
+        self.assertEqual({r['id'] for r in self.search.list()['indicators']},set(DEFINITIONS))
+        self.assertNotIn('oil_sc_monthly_market',DEFINITIONS)
         self.assertEqual(resolve('US Dollar Index'), ('dxy', None))
         self.assertEqual(resolve('美国10年TIPS名义收益率'), ('us10y', None))
         for name in ['G2', 'G3', 'G6', 'B3', 'CPI', 'NFP']:
@@ -198,6 +200,18 @@ class MacroFactorsSearchTests(unittest.TestCase):
         self.assertTrue(all(r['series_id'] == 'sofr' for r in first['rows']))
         self.assertEqual(first['time_gate']['checked'], 3)
 
+    def test_primary_and_component_queries_each_return_one_factor_stream(self):
+        self.cache('sofr_iorb',views=[
+            dict(id='value',name='Liquidity spread',unit='bp',bars=[dict(date='2026-11-20',close=10,is_current_date=False)]),
+            dict(id='sofr',name='SOFR',unit='%',bars=[dict(date='2026-11-20',close=4,is_current_date=False)]),
+            dict(id='iorb',name='IORB',unit='%',bars=[dict(date='2026-11-20',close=3.9,is_current_date=False)])])
+        primary=self.call(factor_name='sofr_iorb')
+        self.assertEqual({r['series_id'] for r in primary['rows']},{'value'})
+        component=self.call(factor_name='sofr_iorb_sofr')
+        self.assertEqual({r['series_id'] for r in component['rows']},{'sofr'})
+        self.assertEqual(component['rows'][0]['observation']['close'],4)
+        self.assertEqual(component['rows'][0]['unit'],'%')
+
     def test_stdio_initialize_list_call_notification_and_invalid_protocol(self):
         self.cache()
         messages = [dict(jsonrpc='2.0',id=1,method='initialize',params={'protocolVersion':'unknown'}),
@@ -212,7 +226,7 @@ class MacroFactorsSearchTests(unittest.TestCase):
         self.assertEqual(replies[0]['result']['protocolVersion'], '2025-11-25')
         self.assertEqual(replies[0]['result']['serverInfo']['name'], 'Macro Factors Search')
         self.assertEqual([t['name'] for t in replies[1]['result']['tools']], ['macro_factors_search','list_macro_factors'])
-        self.assertEqual(len(replies[2]['result']['structuredContent']['indicators']),421)
+        self.assertEqual({r['id'] for r in replies[2]['result']['structuredContent']['indicators']},{r['id'] for r in self.search.list()['indicators']})
         self.assertEqual(replies[3]['error']['code'], -32602)
         self.assertEqual(replies[4]['error']['code'], -32700)
 

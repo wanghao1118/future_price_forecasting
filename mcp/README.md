@@ -8,11 +8,13 @@
 | --- | --- | --- |
 | [online_search](online_search/README.md) | Online Search | 时间与答案泄漏核验 |
 | [local_search](local_search/README.md) | Local Search | 本地时间窗口、语义时间核验 |
+| [loca_lembedding_search](loca_lembedding_search/README.md) | Local Embedding Search | BGE-M3 段落检索、本地时间窗口、语义时间核验 |
 | [combined_search_v1](combined_search_v1/README.md) | 2 Source Combined Search | 本地时间窗口、答案泄漏核验 |
 | [combined_search_v2](combined_search_v2/README.md) | Combined Search MCP v2 | 独立时区识别 Agent |
 | [combined_search_v3](combined_search_v3/README.md) | Combined Search MCP v3 | 独立新闻摘要 Agent |
 | [combined_search_v4](combined_search_v4/README.md) | Combined Search MCP v4 | 独立查询规划与证据作答 Agent |
 | [macro_factors_search](macro_factors_search/README.md) | Macro Factors Search | 独立指标时间泄漏审核 Agent |
+| [indicator_search](indicator_search/README.md) | Indicator Search | 独立合约行情区间、完整 K 线与截止时间审核 Agent |
 | [macro_news_search](macro_news_search/README.md) | Macro News Search | 独立宏观存档时间泄漏审核 Agent |
 
 目录通用结构：

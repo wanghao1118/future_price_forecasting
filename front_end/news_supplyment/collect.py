@@ -223,11 +223,12 @@ def collect_macro(job):
         published = datetime.strptime(row['publish_date'], '%Y%m%d').date().isoformat()
         records.append(dict(period_end=day, source_publish_date=published, value=str(number(row['value'])), unit=row['unit']))
     records.sort(key=lambda row: (row['period_end'], row['source_publish_date']))
+    sample = (dict(sample_policy=job['sample_policy']) if 'sample_policy' in job else
+              dict(sample_methodology_verified=job.get('sample_methodology_verified', False)))
     return [artifact(job, job.get('metric',job['id']), job['folder'], records[-1]['period_end'], {'indicator_name': job['indicator_name'],
                 'provider': job['provider'], 'records': records, 'scope': job['scope']}, [raw],
                 geography_verified=job.get('geography_verified', True),
-                sample_methodology_verified=job.get('sample_methodology_verified', False),
-                first_release_vintage_verified=False)]
+                first_release_vintage_verified=False, **sample)]
 
 
 def collect_meti_history(job):
@@ -667,8 +668,8 @@ def store_capture(root, entry, state):
     event=bool(data.get('document_url') or data.get('url') or metric in ('eia_release_schedule','eia_fact_news_evidence'))
     envelope['storage_domain']='macro_news' if event else 'macro_factors'
     if Path(root).resolve() == OIL_ROOT.resolve() and event:
-        from front_end.paths import MACRO_NEWS_ROOT
-        relative = os.path.relpath(MACRO_NEWS_ROOT / relative, root)
+        from front_end.paths import MACRO_NEWS_ROOT, news_source_name
+        relative = os.path.relpath(MACRO_NEWS_ROOT / 'sources' / 'data' / news_source_name(entry['folder'],Path(relative).name), root)
     atomic_json(root / relative, envelope)
     state['captures'][key] = relative
     return relative, True

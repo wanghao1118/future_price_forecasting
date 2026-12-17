@@ -23,8 +23,11 @@ ops/tencent-forward/analysis-forward-validation.json
 /data_lake/
 /datalake/
 /tmp/
+/temp/
 /archived/
 /results/
+/outputs/
+/ops/runtime/
 
 # Local benchmark data and experiment strategy artifacts
 /bmk/data/

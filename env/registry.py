@@ -47,14 +47,25 @@ def memory_agent_module(environment_id=ENV_V3):
     return import_module('env.' + value.replace('-', '_') + '.agents.memory_leakage')
 
 
+def search_rubric_module(environment_id):
+    value = normalize_environment_id(environment_id)
+    if value not in SEARCH_RUBRIC_ENV_IDS:
+        raise ValueError("此环境没有搜索 Rubric")
+    return import_module('env.' + value.replace('-', '_') + '.rubrics')
+
+
 def aggregate_metrics(environment_id, cases, questions, protocol):
     value = normalize_environment_id(environment_id)
     package = 'env.' + value.replace('-', '_')
     if value in V3_ENV_IDS:
         scorer = import_module(package + '.settlement')
         result = [dict(row, environment_id=value) for row in scorer.aggregate_v3(cases, questions)]
-        if value == ENV_V7:
+        if value in DIRECTION_ENV_IDS:
             result.extend(import_module(package + '.next_day').aggregate_directions(cases, questions))
+        if value in SEARCH_RUBRIC_ENV_IDS:
+            result.extend(import_module(package + '.search_scoring').aggregate_search(cases, questions))
+        if value == ENV_V9:
+            result.extend(import_module(package + '.agents.data_eval').aggregate_data_gaps(cases, questions))
         return result
     if value == ENV_V2:
         return module(value).aggregate_trade_metrics(cases, questions)
@@ -66,6 +77,8 @@ _finite_number = import_module("env.env_v2.service")._finite_number
 extract_trade_decision = import_module("env.env_v2.service").extract_trade_decision
 extract_v3_signal = import_module("env.env_v3.service").extract_v3_signal
 extract_v7_signal = import_module("env.env_v7.service").extract_v7_signal
+extract_v8_signal = import_module("env.env_v8.service").extract_v8_signal
+extract_v9_signal = import_module("env.env_v9.service").extract_v9_signal
 _bar_number = import_module("env.env_v2.service")._bar_number
 _date_key = import_module("env.env_v2.service")._date_key
 _decision_for = import_module("env.env_v2.service")._decision_for

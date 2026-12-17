@@ -1,6 +1,6 @@
 """Local archive + NeoData recall with a deterministic and semantic release gate."""
 
-from front_end.paths import LOCAL_NEWS_ROOT, RESULTS_ROOT
+from front_end.paths import LOCAL_NEWS_ROOT, OPS_RUNTIME_ROOT
 
 from front_end.paths import APP_ROOT, PROJECT_ROOT
 
@@ -20,6 +20,7 @@ from front_end.news_keywords import (ENGLISH_KEYWORDS_INSTRUCTION, KEYWORDS_SCHE
 from .review import (FULL_BODY_POLICY, SearchReviewFailed, failure_details, review_with_retry)
 
 from .agents.time_gate import timestamp_gate, _review, release
+from mcp.publication_time_gate import POLICY as PUBLICATION_POLICY, PROTOCOL as PUBLICATION_PROTOCOL, release as publication_release
 
 SERVICE_ID = "neodata-local-search"
 PROTOCOL = "joint-news-strict-cutoff-answer-gate-v1"
@@ -79,7 +80,8 @@ def recall_and_filter(question, cutoff, keywords, limit, family, articles, work,
             except (ValueError, TypeError, OverflowError, OSError):
                 continue
         # Invalid/future hits must not crowd out earlier eligible provider hits.
-        eligible, _ = timestamp_gate(normalized, cutoff)
+        eligible, _ = (publication_release(question,cutoff,normalized)
+                       if case.get('news_review_policy')==PUBLICATION_POLICY else timestamp_gate(normalized, cutoff))
         candidates.extend(eligible[:MAX_RECALL])
         sources["neodata"] = {"status": "ok" if raw else "no_results", "recalled": len(raw),
                               "time_eligible": len(eligible)}
@@ -90,7 +92,8 @@ def recall_and_filter(question, cutoff, keywords, limit, family, articles, work,
         key = digest({key: row.get(key) for key in ("source_url", "title", "summary", "body", "published_at")})
         unique.setdefault(key, row)
     candidates = list(unique.values())
-    approved, gate = release(question, cutoff, candidates, work)
+    approved, gate = (publication_release(question,cutoff,candidates,work)
+                      if case.get('news_review_policy')==PUBLICATION_POLICY else release(question, cutoff, candidates, work))
     # Keep a mix of both sources when a small limit is requested.
     local = [row for row in approved if row["retrieval_source"] == "local"]
     neo = [row for row in approved if row["retrieval_source"] == "neodata"]
@@ -121,6 +124,20 @@ def recall_and_filter(question, cutoff, keywords, limit, family, articles, work,
 
 def verify_release(case, raw, gate, response):
     """Verify frozen remote evidence and semantic receipts without any new inference."""
+    if gate.get('protocol')==PUBLICATION_PROTOCOL:
+        if case.get('news_review_policy')!=PUBLICATION_POLICY:raise ValueError('publication_policy_not_host_bound')
+        from .agents.local_time_gate import LocalTimeGate
+        boundary=LocalTimeGate.retrieval_boundary(case)
+        cutoff=boundary['cutoff_utc']
+        approved,expected=publication_release(case['question'],cutoff,raw['articles'])
+        if 'retrieval_boundary' in gate and gate['retrieval_boundary']!=boundary:raise ValueError('publication_gate_boundary_changed')
+        if expected!={k:v for k,v in gate.items() if k!='retrieval_boundary'}:raise ValueError('publication_gate_replay_changed')
+        originals={r['id']:r for r in approved}
+        for row in response.get('articles',[]):
+            original=originals.get(row.get('id'))
+            if original is None or any(row.get(k)!=original.get(k) for k in (*PUBLIC_FIELDS,*TRANSLATION_FIELDS)):
+                raise ValueError('publication_article_not_approved')
+        return
     if not gate.get("executed"):
         if response.get("articles"):
             raise ValueError("ungated_joint_news")
@@ -176,6 +193,9 @@ class JointNewsSearch(LocalNewsSearch):
             "Gate Agent removes articles directly revealing the target answer. Return only filtered news. "
             "At most 8 calls, 8 articles per call. Partial source failures are explicitly reported.")
         self.tool["annotations"]["openWorldHint"] = True
+        if self.case.get('news_review_policy')==PUBLICATION_POLICY:
+            self.protocol=PUBLICATION_PROTOCOL
+            self.tool['description']=(ENGLISH_KEYWORDS_INSTRUCTION+' Search local news and NeoData. The host compares original publication and revision timestamps with the frozen cutoff. Unknown or later timestamps are excluded. Bodies are preserved without event-clock conversion. At most 8 calls, 8 articles per call.')
 
     def _recall(self, *args, **kwargs):
         return recall_and_filter(*args, **kwargs)
@@ -211,7 +231,7 @@ def run_search(question, cutoff, keywords, limit=5, family="all", store=None, au
     cutoff = _parse_cutoff(cutoff)
     if type(limit) is not int or not 1 <= limit <= 8:
         raise ValueError("limit 必须是 1–8 的整数")
-    work = Path(audit_dir or RESULTS_ROOT / 'trading-return' / SERVICE_ID / uuid.uuid4().hex)
+    work = Path(audit_dir or OPS_RUNTIME_ROOT / 'trading-return' / SERVICE_ID / uuid.uuid4().hex)
     try:
         articles = store.all() if store is not None else []
     except Exception:

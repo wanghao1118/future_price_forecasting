@@ -1,6 +1,6 @@
 # Environment
 
-一个 Env 一个文件夹，采用与 MCP 相同的组织方式。前端现用 7 个环境各有独立配置、Agent、Markdown 提示词、评分与结算实现。
+一个 Env 一个文件夹，采用与 MCP 相同的组织方式。前端现用 9 个环境各有独立配置、Agent、Markdown 提示词、评分与结算实现。
 
 | 目录 | 环境 | Agent 与差异 |
 | --- | --- | --- |
@@ -11,10 +11,12 @@
 | [env_v5](env_v5/README.md) | Env v5 | 非指标信息与五年稳定常识约束 |
 | [env_v6](env_v6/README.md) | Env v6 | 原油数据获取规则与宏观存档接入 |
 | [env_v7](env_v7/README.md) | Env v7 | 交易收益与独立次日涨跌评分 |
+| [env_v8](env_v8/README.md) | Env v8 | 沿用v7，评估 Agent 增加逐题搜索 Rubric 评分 |
+| [env_v9](env_v9/README.md) | Env v9 | 沿用 v8，传入策略时由 Data Eval Agent 逐题评估数据缺口并汇总 |
 
 ```text
 env/
-  env_v1/ … env_v7/
+  env_v1/ … env_v9/
     README.md
     manifest.json
     service.py

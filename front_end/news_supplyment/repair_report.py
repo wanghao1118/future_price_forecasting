@@ -4,8 +4,8 @@ import fcntl
 import json
 from pathlib import Path
 import subprocess
-from front_end.paths import RESULTS_ROOT
-REPORT_ROOT = RESULTS_ROOT / "source-reports"
+from front_end.paths import OPS_RUNTIME_ROOT
+REPORT_ROOT = OPS_RUNTIME_ROOT / "source-reports"
 
 from .collect import ROOT, TZ, atomic_json, now, sha
 from .time_audit import admit_at
@@ -62,7 +62,7 @@ def build(root=ROOT):
             dict(id='SC-05',priority='P1',missing='中东来源至亚洲目的地的实际石脑油周度装船量。',
             available='日本自中东月度进口、部分来源国和亚洲全部来源月度进口；不等于周度装船。')],
         remaining_validation_gaps=['WTI其他133个月份尚为5日；CLF27的第6日是新闻报价经CME核对，并非6条直接CME日报。',
-            '亚洲裂解开工率地域范围、主营炼厂底层固定样本方法尚未核实。',
+            '亚洲裂解开工率地域范围尚未核实。',
             '历史初版及实际首次公开时间未补齐；新时间门只准使用本地真实捕获后可用的数据。',
             'CL/SC/Brent产品级完整会话、提前收市、夜盘规则尚未全部结构化核验。',
             'EIA统计重分类、INE仓单口径变化、全部管道/港口停复产事件尚未形成完整自动审计。',

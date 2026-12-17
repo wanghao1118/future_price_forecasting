@@ -38,9 +38,9 @@
       "indicator_type": 1,
       "provider": "聚源数据",
       "unit": "%",
-      "scope": "固定使用聚源主营炼厂常减压产能利用率同名序列；不与山东地炼或全国炼厂拼接。底层样本是否变动仍需供应商方法说明核实。",
+      "scope": "固定使用聚源主营炼厂常减压产能利用率同名周序列，无需另验逐厂名单。与隆众、山东地炼和全国炼厂序列分开。",
       "geography_verified": true,
-      "sample_methodology_verified": false,
+      "sample_policy": "fixed_provider_series",
       "start_date": "2026-01-01"
     },
     {

@@ -6,15 +6,26 @@ statistical definition, first release or requested date coverage is satisfied.
 from functools import lru_cache
 import json
 import re
-from front_end.paths import MACRO_FACTORS_ROOT
+from front_end.paths import MACRO_METADATA_ROOT
 
 
 @lru_cache(maxsize=1)
 def requirements():
-    return json.loads((MACRO_FACTORS_ROOT/'requirements/catalog.json').read_text())['requirements']
+    return json.loads((MACRO_METADATA_ROOT/'requirements/catalog.json').read_text())['requirements']
 
 
 LINKS = {
+ 'oil_wti_monthly_market':(['WTI-4'],'task_supplement'),
+ 'oil_wti_selection_panel':(['WTI-4','WTI-7'],'task_supplement'),
+ 'oil_middle_east_actual_loadings':(['Brent-1'],'task_supplement'),
+ 'oil_global_onshore_commercial_stocks':(['Brent-2'],'task_supplement'),
+ 'oil_brent_monthly_market':(['Brent-3','Brent-4'],'task_supplement'),
+ 'oil_brent_selection_panel':(['Brent-3','Brent-7'],'task_supplement'),
+ 'oil_sc_monthly_market':(['SC-3','SC-7'],'task_supplement'),
+ 'oil_task_03':(['WTI-5'],'publication_evidence'),
+ 'oil_task_08':(['SC-1'],'publication_evidence'),
+ 'oil_task_09':(['SC-2'],'sample_methodology_evidence'),
+ 'oil_task_11':(['SC-7','SC-9'],'dated_rule_evidence'),
  'commercial_crude_ex_spr':(['WTI-1'],'exact'),
  'cushing_crude_stocks':(['WTI-2'],'exact'),
  'refinery_crude_inputs':(['WTI-3'],'exact'),
@@ -23,7 +34,7 @@ LINKS = {
  'cme_holiday_calendar':(['WTI-7'],'reference'),
  'eia_fact_news_evidence':(['WTI-8'],'evidence'),
  'sc_warehouse':(['SC-1'],'exact'),
- 'sc_refinery_major':(['SC-2'],'sample_unverified'),
+ 'sc_refinery_major':(['SC-2'],'exact'),
  'china_major_refinery_cdu_oilchem63_candidate':(['SC-2'],'separate_candidate'),
  'naphtha_cracker':(['SC-4'],'regional_candidate'),
  'middle_east_asia_naphtha_loadings':(['SC-5'],'exact'),
@@ -95,7 +106,17 @@ def document_catalog():
         grouped[key]=row
     from front_end.macro_news_content import content_info, extra_documents
     documents=[r for r in grouped.values() if r['current']]
-    documents.extend(extra_documents())
+    documents.extend(dict(r,**annotation(r['indicator'],r['family'],r.get('source_capture') or '')) for r in extra_documents())
+    # Reviewed body-library entries may share a canonical URL with a native
+    # source envelope. Return one article while retaining both relevance tags.
+    unique={}
+    for row in documents:
+        key=(row['family'],row['url']);previous=unique.get(key)
+        if previous:
+            row=dict(row,requirement_tags=sorted(set(previous.get('requirement_tags',[])+row.get('requirement_tags',[]))),
+                     first_observed_at=min(filter(None,[previous.get('first_observed_at'),row.get('first_observed_at')]),default=None))
+        unique[key]=row
+    documents=list(unique.values())
     documents=[dict(r,**content_info(r)) for r in documents]
     return dict(status='ok',version='local-article-bodies-v2',updated_at=bundle['source_updated_at'],
         documents=sorted(documents,key=lambda r:(r.get('first_observed_at') or '',r['title']),reverse=True),

@@ -3,8 +3,8 @@ from datetime import datetime
 from decimal import Decimal
 import json
 from pathlib import Path
-from front_end.paths import RESULTS_ROOT
-REPORT_ROOT = RESULTS_ROOT / "source-reports"
+from front_end.paths import OPS_RUNTIME_ROOT
+REPORT_ROOT = OPS_RUNTIME_ROOT / "source-reports"
 
 from .collect import ROOT, TZ, atomic_json, now, number
 

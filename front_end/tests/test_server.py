@@ -314,6 +314,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request("/api/market/unknown/indicators")[0], 404)
         self.assertEqual(self.request("/api/market/sc-202612/extra/indicators")[0], 404)
 
+    def test_indicator_search_mcp_returns_audited_contract_values(self):
+        from mcp.tests.test_indicator_search import arguments, approve, payload
+        body = dict(arguments(), server='indicator-search')
+        with patch.object(self.server.market_data, 'get', return_value=payload()) as candles, \
+                patch('front_end.trading_return._call_aihub_json', side_effect=approve), \
+                patch('mcp.indicator_search.service.OPS_RUNTIME_ROOT', Path(self.temp.name)):
+            status, result = self.request('/api/trading-return/mcp-test', 'POST', body)
+            self.assertEqual((status, result['status'], result['returned_count']), (200, 'ok', 1))
+            self.assertEqual(result['rows'][0]['close'], 105)
+            candles.assert_called_once_with('sc-202701', '1d')
+            candles.reset_mock()
+            status, result = self.request('/api/trading-return/mcp-test', 'POST', dict(body, data_cutoff='2100-01-01T00:00:00Z'))
+            self.assertEqual((status, result['rows'], result['reason']), (200, [], 'future_cutoff_not_supported'))
+            candles.assert_not_called()
+
     def test_indicator_history_range_is_bounded_before_fetching(self):
         payload = {"contract": {"id": "sc-202612"}, "rows": [], "history": True, "days": 30}
         with patch.object(self.server.market_indicators, "get", return_value=payload) as indicators:

@@ -106,9 +106,14 @@ def _explicit_zone(evidence):
 def _validate_date(mention, local, article, zone):
     basis = mention.get("date_basis")
     published = _utc_timestamp(article["published_at"]).astimezone(zone).date()
+    # Source 24:00 belongs to the stated day, while ISO datetime uses the
+    # following day's 00:00. Verify the source date before that rollover.
+    source_day=local.date()
+    if mention.get('precision')!='day' and local.time()==time() and (24,0,0) in _source_clocks(mention['text']):
+        source_day-=timedelta(days=1)
     if basis in ("publication_day", "yesterday", "tomorrow"):
         shift = {"publication_day": 0, "yesterday": -1, "tomorrow": 1}[basis]
-        if local.date() != published + timedelta(days=shift):
+        if source_day != published + timedelta(days=shift):
             raise ValueError("relative_date_mismatch")
         if basis != "publication_day":
             aliases = ("yesterday", "昨日", "昨天") if shift < 0 else ("tomorrow", "明日", "明天")
@@ -123,18 +128,19 @@ def _validate_date(mention, local, article, zone):
         parts.append(tuple(map(int, m.groups())))
     for m in re.finditer(r"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日?", evidence):
         parts.append((int(m[1] or published.year), int(m[2]), int(m[3])))
-    for m in re.finditer(r"\b(" + MONTH_PATTERN + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b", evidence, re.I):
-        parts.append((int(m[3] or published.year), MONTHS[m[1].lower()], int(m[2])))
-    if (local.year, local.month, local.day) not in parts:
+    for m in re.finditer(r"\b(" + MONTH_PATTERN + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:\s+((?:last|this|next)\s+year))?\b", evidence, re.I):
+        # A year qualifier belongs to this date phrase, not to an unrelated
+        # sentence. Anchor it to publication in the verified source timezone.
+        relative_year=published.year+({'last':-1,'this':0,'next':1}[m[4].split()[0].lower()] if m[4] else 0)
+        year=int(m[3]) if m[3] else relative_year
+        if m[4] and year!=relative_year:
+            continue
+        parts.append((year, MONTHS[m[1].lower()], int(m[2])))
+    if (source_day.year, source_day.month, source_day.day) not in parts:
         raise ValueError("date_does_not_match_source")
 
 
-def _validate_clock(mention, local):
-    if mention["precision"] == "day":
-        if local.time() != time():
-            raise ValueError("date_only_must_start_at_midnight")
-        return
-    text = mention["text"]
+def _source_clocks(text):
     clocks = []
     pattern = r"(?<!\d)(\d{1,2})(?::(\d{2})(?::(\d{2}))?|[时点](?:(\d{1,2})分?)?)(?:\s*([ap])\.?m\.?)?"
     for m in re.finditer(pattern, text, re.I):
@@ -146,6 +152,15 @@ def _validate_clock(mention, local):
         clocks.append((h, minute, second))
     for m in re.finditer(r"\b(\d{1,2})\s*([ap])\.?m\.?", text, re.I):
         clocks.append((int(m[1]) % 12 + (12 if m[2].lower() == "p" else 0), 0, 0))
+    return clocks
+
+
+def _validate_clock(mention, local):
+    if mention["precision"] == "day":
+        if local.time() != time():
+            raise ValueError("date_only_must_start_at_midnight")
+        return
+    clocks=[(0,0,0) if clock==(24,0,0) else clock for clock in _source_clocks(mention['text'])]
     if (local.hour, local.minute, local.second) not in clocks:
         raise ValueError("clock_does_not_match_source")
     if mention["precision"] == "minute" and local.second or mention["precision"] == "hour" and (local.minute or local.second):
@@ -252,7 +267,24 @@ def _review(rows, work):
         item["time_candidates"] = [{"field": field, "text": m.group(), "start": m.start()}
                                    for field in FIELDS for m in CANDIDATE.finditer(row[field])]
         payload.append(item)
-    prompt = SYSTEM + "\n" + json.dumps({"articles": payload}, ensure_ascii=False)
+    material = {"articles": payload}
+    previous = []
+    for file in sorted(work.parent.glob('attempt-*/validation-error.json')):
+        try:
+            error = json.loads(file.read_text())
+            if set(error)=={'article_id','code'} and re.fullmatch(r'[a-z_]{1,100}',error['code']):
+                previous.append(error)
+        except (OSError,ValueError,TypeError):
+            continue
+    if previous:
+        material['previous_validation_errors'] = previous[-5:]
+        material['repair_instruction'] = (
+            'Correct the rejected extraction plan while covering every candidate. '
+            'Use only exact source text and the supplied source_profile. A city name alone '
+            '(for example 北京) is not explicit timezone evidence. If date, timezone or '
+            'clock evidence is insufficient, mark that original span unresolved with an '
+            'appropriate reason. Never invent evidence or guess a timezone to pass validation.')
+    prompt = SYSTEM + "\n" + json.dumps(material, ensure_ascii=False)
     _write_json(work / "prompt.json", {"model": MODEL, "protocol": PROTOCOL, "prompt": prompt})
     decision = _call_aihub_json(MODEL, prompt, max_output_tokens=14000, work=work, request_attempts=1)
     _write_json(work / "decision.json", decision)
@@ -266,7 +298,13 @@ def _review(rows, work):
     result, audit = [], []
     for row in rows:
         plan, profile = by_id[row["id"]], source_profile(row)
-        converted = apply_plan(row, plan, profile)
+        try:
+            converted = apply_plan(row, plan, profile)
+        except ValueError as error:
+            code = str(error)
+            if re.fullmatch(r'[a-z_]{1,100}',code):
+                _write_json(work/'validation-error.json',{'article_id':row['id'],'code':code})
+            raise
         result.append(converted)
         audit.append({"id": row["id"], "source_sha256": digest(row), "source_profile": profile,
                       "plan": plan, "output_sha256": digest(converted)})

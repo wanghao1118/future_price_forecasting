@@ -3183,6 +3183,11 @@ html[data-input-modality="keyboard"] .select-filter select:focus-visible {
 .experiment-detail-run-stats .experiment-progress {width:190px;margin:0 0 2px;}
 .experiment-detail-metrics {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px 8px;max-width:470px;color:var(--accent);font-size:9px;line-height:1.5;}
 .experiment-detail-metrics span {white-space:nowrap;}
+.experiment-detail-metrics .data-gap-summary-text {width:100%;white-space:normal;overflow-wrap:anywhere;}
+.data-eval-comment {padding:12px;border:1px solid var(--line);border-radius:6px;background:#f7f8f4;color:var(--secondary);font-size:11px;line-height:1.7;overflow-wrap:anywhere;}
+.data-eval-comment p {margin:4px 0;}
+.data-eval-comment details {margin-top:6px;border-top:1px solid var(--line);padding-top:6px;}
+.data-eval-comment summary {cursor:pointer;color:var(--accent);font-weight:550;}
 .experiment-detail-metrics.pending {color:var(--muted);font-style:italic;}
 .experiment-ensemble-card {display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 10px;padding:13px 14px;border:1px solid #cfdcca;border-radius:6px;background:#f8fbf5;}
 .experiment-ensemble-card h4 {margin:2px 0;color:var(--ink);font-size:12px;font-weight:550;}
@@ -3888,3 +3893,45 @@ html[data-input-modality="keyboard"] .select-filter select:focus-visible {
 #indicator-nav > .nav-item { padding:9px 10px; margin-bottom:1px; min-height:37px; font-size:12px; text-align:left; }
 .macro-news-library .requirement-tags { flex-wrap:wrap; }
 .macro-news-library .pagination { margin-top:0; }
+
+/* Oil supplements share the existing archive and news views. */
+.macro-supplement-section h3{font-size:14px;margin:0 0 10px}
+.macro-supplement-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}
+.macro-supplement-links button{display:grid;gap:7px;text-align:left;padding:13px 15px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;line-height:1.6}
+.macro-supplement-links button:hover{border-color:var(--accent);background:#f4f7ef}
+.macro-supplement-links small,.macro-unknown{color:var(--secondary)}
+.macro-supplement-notice,.macro-gap-note{padding:12px 15px;border:1px solid #ddd8c4;border-radius:8px;background:#faf8ef;color:#655a34;font-size:12px;line-height:1.7}
+.macro-gap-note ul{margin:6px 0 0;padding-left:20px}
+.macro-evidence-note{color:var(--secondary);font-size:12px;line-height:1.8}
+.macro-evidence .macro-evidence-note{border-left:3px solid #bdb690;padding-left:12px}
+.macro-evidence-table{min-width:560px}
+.macro-evidence h4{font-size:13px;margin-bottom:4px}
+.macro-row-fields{display:grid;grid-template-columns:125px minmax(170px,1fr);gap:8px;min-width:340px;margin:12px 0;font-size:12px}
+.macro-row-fields dt{color:var(--secondary)}
+.macro-row-fields dd{margin:0;overflow-wrap:anywhere}
+.macro-news-table td details summary{white-space:nowrap;cursor:pointer}
+.macro-field-coverage{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:14px 0;font-size:12px;color:var(--secondary)}
+.macro-news-series .pagination{margin-top:16px;gap:12px;flex-wrap:wrap}
+.macro-news-series .pagination button{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:var(--surface);color:var(--ink);cursor:pointer}
+.macro-news-series .pagination button:disabled{opacity:.4;cursor:default}
+.macro-news-table td{font-variant-numeric:tabular-nums}
+.macro-news-library .filter-bar{flex-wrap:wrap}
+@media(max-width:650px){.macro-news-controls label{max-width:100%}.macro-news-library .select-filter{max-width:100%}.macro-row-fields{min-width:270px;grid-template-columns:100px minmax(140px,1fr)}}
+
+
+/* Macro Factors uses one shared filter page. */
+.factor-filter-controls label:first-child{flex:2;min-width:250px}
+.factor-filter-controls label{flex:1}
+.factor-results-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.factor-results-heading h3{font-size:16px}
+.factor-results-heading>span{font-size:12px;color:var(--secondary)}
+.factor-results-table{min-width:680px}
+.factor-results-table td details summary{font-size:11px}
+.factor-filter-page .pagination select{border:1px solid var(--line);border-radius:5px;padding:5px;background:var(--surface);color:var(--ink)}
+@media(max-width:650px){.factor-filter-controls label:first-child{min-width:0}.factor-results-table{min-width:600px}}
+
+.local-embedding-hit { padding: 16px 0; overflow-wrap: anywhere; line-height: 1.6; }
+.local-embedding-hit + .local-embedding-hit { border-top: 1px solid var(--line, #dce3ea); }
+.local-embedding-hit small { display: block; margin-top: 4px; color: var(--muted, #637388); }
+.local-embedding-hit summary { cursor: pointer; font-size: 13px; }
+.local-embedding-hit p { white-space: pre-wrap; margin: 10px 0; }

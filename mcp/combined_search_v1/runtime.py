@@ -6,6 +6,7 @@ select a cutoff, file or question. Retrieval filters timestamps first, then the
 gate independently validates every returned candidate before release.
 """
 
+from env.runtime.results_layout import resolve_saved_path
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -219,7 +220,7 @@ def load_context(path):
     if context.get("news_service") is not None and context["news_service"] not in COMBINED_NEWS_SERVICES:
         raise ValueError("unsupported_news_service")
     case = _safe_case(context["case"])
-    snapshot_path = Path(context["news_snapshot_path"])
+    snapshot_path = resolve_saved_path(context["news_snapshot_path"])
     if not snapshot_path.is_absolute():
         raise ValueError("absolute_snapshot_required")
     articles = json.loads(snapshot_path.read_text(encoding="utf-8"))
@@ -238,7 +239,7 @@ def load_indicator_context(path):
     indicator_path = context.get("indicator_snapshot_path")
     if not indicator_path:
         return []
-    snapshot_path = Path(indicator_path)
+    snapshot_path = resolve_saved_path(indicator_path)
     if not snapshot_path.is_absolute():
         raise ValueError("absolute_indicator_snapshot_required")
     indicators = json.loads(snapshot_path.read_text(encoding="utf-8"))

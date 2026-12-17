@@ -33,9 +33,9 @@ class EnvLayoutTests(unittest.TestCase):
             self.assertEqual(evaluator.__class__.__module__,prefix+'.agents.evaluation')
             questions.append(question.__class__);evaluators.append(evaluator.__class__)
             if environment!='env-v1':memories.append(import_module(prefix+'.agents.memory_leakage').MemoryLeakageAgent)
-        self.assertEqual(len(set(questions)),7)
-        self.assertEqual(len(set(evaluators)),7)
-        self.assertEqual(len(set(memories)),6)
+        self.assertEqual(len(set(questions)),len(ENV_IDS))
+        self.assertEqual(len(set(evaluators)),len(ENV_IDS))
+        self.assertEqual(len(set(memories)),len(ENV_IDS)-1)
 
     def test_custom_policy_uses_only_the_selected_environment_prompt_files(self):
         v4=import_module('env.env_v4.service')

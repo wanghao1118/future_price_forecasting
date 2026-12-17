@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "indicator-search": {
+      "command": "python3",
+      "args": ["/absolute/path/to/futures_price_forecasting/mcp/indicator_search/main.py"]
+    }
+  }
+}

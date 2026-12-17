@@ -4,14 +4,16 @@ from copy import deepcopy
 from datetime import datetime
 import json
 
+from env.ids import TRADING_ENV_IDS, V3_ENV_IDS
+
 PROTOCOL = 'env-v3-host-data-v1'
 FILE = 'trading-v3-host-data.json'
 
 
 def binding(environment):
-    if environment not in ('env-v2', 'env-v3', 'env-v4', 'env-v5', 'env-v6', 'env-v7'):
+    if environment not in TRADING_ENV_IDS:
         raise ValueError('仅交易环境接受此宿主参数')
-    version = 'v3' if environment in ('env-v4', 'env-v5', 'env-v6', 'env-v7') else environment.removeprefix('env-')
+    version = 'v3' if environment in V3_ENV_IDS else environment.removeprefix('env-')
     return 'trading-' + version + '-host-data.json', 'trading_' + version + '_host_data_sha256', 'trading_' + version
 
 
@@ -64,7 +66,7 @@ def apply(path, question, actual, run=None):
     from env.runtime.evaluation import digest, read_json
     run = run or read_json(path / 'run.json')
     question, actual = deepcopy(question), deepcopy(actual)
-    if run.get('trading_environment_id') not in ('env-v2', 'env-v3', 'env-v4', 'env-v5', 'env-v6', 'env-v7'):
+    if run.get('trading_environment_id') not in TRADING_ENV_IDS:
         return question, actual
     filename, checksum_field, meta_field = binding(run['trading_environment_id'])
     if not run.get(checksum_field):

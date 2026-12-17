@@ -64,7 +64,9 @@
 python3 "/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/findesk_search_mcp/main.py"
 ```
 
-这是标准输入输出 MCP，不启动 HTTP 网站。客户端示例见 [mcp-config.example.json](./mcp-config.example.json)，未自动改写全局配置。
+这是标准输入输出 MCP，不启动 HTTP 网站。客户端示例见 [mcp-config.example.json](./mcp-config.example.json)，不改写全局配置。
+
+Trading Return 实验可显式选择 `findesk_search_mcp`。宿主通过 `env/runtime/experiment_market_data.py` 冻结目录、绑定每题截止时间、执行原生发现、字段检索和查询工具，并保存调用、供应商响应、计量及审核回执。模型至少执行一次有效查询请求，目录发现不代替查询。查询日期及响应必须早于截止时间；普通修订统计缺少当时的发布与版本证据时按未知处理，不宣称供应商历史为严格 PIT。每题最多 8 次供应商请求，不自动重试。
 
 ```bash
 python3 mcp/build_market_catalogs.py --provider findesk

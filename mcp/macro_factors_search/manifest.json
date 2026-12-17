@@ -18,19 +18,20 @@
     "kind": "audited-macro-factors-search",
     "experiment_selectable": true,
     "experiment_provider": "AIHub",
-    "description": "统一查询全部金融指标、事件日历及原油库存、炼厂、进出口、分月结算和月差因子；按可用截止时间选择存档，由独立 agent 审核后返回。",
-    "prompt": "查询全部 Macro Factors。输入英文 factor_name、start_date 和 end_date。宿主默认使用当前可用截止时间；实验使用冻结截止时间。可选 data_cutoff 只能收紧边界。仅返回截止前本机已抓取并存档、且经独立时间泄漏审核 agent 放行的数据；不可用或审核失败时无数值。日期区间包括两端，月季数据按期末日期查询，事件按北京时间的发生日期查询。不等同于原始发布版本数据库。完整名称列表见 list_macro_factors。",
+    "description": "统一查询独立宏观及原油因子，按 published_at 不晚于截止时间筛选，包含相等，由独立 agent 审核后返回。",
+    "prompt": "查询全部 Macro Factors。输入英文 factor_name、start_date 和 end_date。宿主默认使用当前截止时间；实验使用冻结截止时间。可选 data_cutoff 只能收紧边界。仅返回 published_at 不晚于截止时间（包含相等）、且经独立时间泄漏审核 agent 放行的数据；不可用或审核失败时无数值。日期区间包括两端，月季数据按期末日期查询，事件按北京时间的发生日期查询。published_at 使用正式因子登记的 UTC+8 发布时间，推定与补值保留标记；缺失发布时间不返回，2099 空值占位在审核前排除。不等同于原始发布版本数据库。完整名称列表见 list_macro_factors。WTI 分月行情用 contract 指定 CL 合约（如 CLZ26），按交易日取挂牌首日至最后交易日的交集，含两端。非主力月份也可查。区间外或非结算日不计缺口；区间内未取到不等于不存在。按月筛选后再分页。结算用 wti_settlement，核对来源及发布时间，不用收盘价、主连或其他月份替代。",
     "input_schema": {
       "factor_name": "string",
+      "contract": "可选，WTI 具名月份合约，例 CLZ26 或 CLZ26.NYMEX；不接受主连。",
       "start_date": "string",
       "end_date": "string",
-      "data_cutoff": "精确截止时间，需明确时区；严格早于此时间",
+      "data_cutoff": "精确截止时间，需明确时区；不晚于此时间，包含相等",
       "limit": "integer",
       "offset": "integer"
     }
   },
   "ownership": "Independent source copies. No symlinked Agent or cross-service Gate implementation.",
-  "data_storage": "Read existing data_lake sources; private receipts remain under results.",
+  "data_storage": "Canonical per-factor captures and publication labels in data_lake/macro_factors; self-contained publication evidence in _metadata/publication_times; private receipts in ops/runtime/macro-factors-search.",
   "canonical_imports_only": true,
   "input_schema": {
     "type": "object",
@@ -40,6 +41,10 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 240
+      },
+      "contract": {
+        "type": "string",
+        "description": "可选，WTI 具名月份合约，例 CLZ26 或 CLZ26.NYMEX；不接受主连。"
       },
       "start_date": {
         "type": "string",
@@ -52,7 +57,7 @@
       "data_cutoff": {
         "type": "string",
         "format": "date-time",
-        "description": "精确截止时间，需明确时区；严格早于此时间"
+        "description": "精确截止时间，需明确时区；不晚于此时间，包含相等"
       },
       "limit": {
         "type": "integer",
@@ -73,6 +78,15 @@
       "end_date"
     ]
   },
-  "factor_count": 421,
-  "factor_functions": "factors/financial.py, factors/petroleum.py, factors/contracts.py"
+  "factor_count": 103,
+  "factor_functions": "factors/individual.py, factors/financial.py, factors/petroleum.py, factors/contracts.py, factors/oil_supplements.py",
+  "publication_timestamp": {
+    "field": "published_at",
+    "timezone": "UTC+08:00",
+    "policy": "factor-publication-utc8-v7",
+    "registry": "data_lake/macro_factors/_metadata/publication_times/index.json",
+    "empty_value_sentinel": "2099-12-31T23:59:59+08:00",
+    "cutoff": "published_at <= data_cutoff; equality included; unknown publication times excluded."
+  },
+  "collection_time_fields": "Removed from responses, candidates and new audit records."
 }

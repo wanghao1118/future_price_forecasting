@@ -1,6 +1,6 @@
 """Local archive + NeoData recall with a deterministic and semantic release gate."""
 
-from front_end.paths import LOCAL_NEWS_ROOT, RESULTS_ROOT
+from front_end.paths import LOCAL_NEWS_ROOT, OPS_RUNTIME_ROOT
 
 from front_end.paths import APP_ROOT, PROJECT_ROOT
 
@@ -211,7 +211,7 @@ def run_search(question, cutoff, keywords, limit=5, family="all", store=None, au
     cutoff = _parse_cutoff(cutoff)
     if type(limit) is not int or not 1 <= limit <= 8:
         raise ValueError("limit 必须是 1–8 的整数")
-    work = Path(audit_dir or RESULTS_ROOT / 'trading-return' / SERVICE_ID / uuid.uuid4().hex)
+    work = Path(audit_dir or OPS_RUNTIME_ROOT / 'trading-return' / SERVICE_ID / uuid.uuid4().hex)
     try:
         articles = store.all() if store is not None else []
     except Exception:

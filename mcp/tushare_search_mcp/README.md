@@ -49,7 +49,9 @@
 python3 "/Users/jasson/Documents/ChatGPT/futures_price_forecasting/mcp/tushare_search_mcp/main.py"
 ```
 
-服务通过标准输入输出等待 JSON-RPC，不启动 HTTP 网站，支持任意工作目录。客户端接入示例见 [mcp-config.example.json](./mcp-config.example.json)，未自动改写全局客户端配置或接入回测实验。
+服务通过标准输入输出等待 JSON-RPC，不启动 HTTP 网站，支持任意工作目录。客户端接入示例见 [mcp-config.example.json](./mcp-config.example.json)，不改写全局客户端配置。
+
+Trading Return 实验可显式选择 `tushare_search_mcp`。宿主通过 `env/runtime/experiment_market_data.py` 冻结目录、绑定每题截止时间、执行原生发现与查询工具，并保存调用、供应商响应及审核回执。模型至少执行一次有效查询请求，目录发现不代替查询。查询日期及响应必须早于截止时间；普通修订统计缺少当时的发布与版本证据时按未知处理，不宣称供应商历史为严格 PIT。每题最多 8 次供应商请求，不自动重试或换账号。
 
 ## 口径与更新
 

@@ -1,5 +1,5 @@
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
 QUESTION_SERVICE = "neodata-local-search-v4"
 
 def run_variant_search(service, recall, question, cutoff, keywords, limit=5, family="all", store=None, audit_dir=None):
@@ -17,7 +17,7 @@ def run_variant_search(service, recall, question, cutoff, keywords, limit=5, fam
         raise ValueError("Combined Search MCP v4 接收问题，不接收关键词")
     if type(limit) is not int or not 1 <= limit <= 8:
         raise ValueError("limit 必须是 1–8 的整数")
-    work = Path(audit_dir or RESULTS_ROOT / 'trading-return' / service / uuid.uuid4().hex)
+    work = Path(audit_dir or OPS_RUNTIME_ROOT / 'trading-return' / service / uuid.uuid4().hex)
     try:
         articles = store.all() if store is not None else []
     except Exception:

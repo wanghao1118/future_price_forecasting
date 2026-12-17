@@ -1,6 +1,6 @@
 """Run with python3 -m mcp.time_gate_agent."""
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
 
 import argparse
 import json
@@ -16,7 +16,7 @@ from .model import CodexJSONClient
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_OUTPUT = RESULTS_ROOT / "time-gate"
+DEFAULT_OUTPUT = OPS_RUNTIME_ROOT / "time-gate"
 
 
 def main(argv=None):

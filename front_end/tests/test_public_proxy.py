@@ -115,7 +115,7 @@ class PublicProxyTests(unittest.TestCase):
                 self.assertTrue(public_proxy.allowed_path(path))
                 self.assertEqual(public_proxy.oil_target('/oil' + path), path)
                 self.assertFalse(public_proxy.allowed_path(path + '/private'))
-        for path in ('/macro-news.js', '/api/macro-news/catalog', '/api/macro-news/series'):
+        for path in ('/macro-news.js', '/api/macro-news/catalog', '/api/macro-news/series', '/api/macro-factors/series', '/mcp-extensions.json'):
             self.assertTrue(public_proxy.allowed_path(path))
 
     def test_delete_experiment_forwards_empty_body_as_json(self):

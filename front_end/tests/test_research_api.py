@@ -38,16 +38,18 @@ class ResearchAPITest(unittest.TestCase):
                        mcp=['neodata-local-search'], environment='env-v4', bmk=['backtestingv6'],
                        strategy_enabled=False, dispatch_group='fixture-batch', dispatch_limit=4,
                        generation_overrides=dict(max_output_tokens=32768, timeout=660, gateway_timeout=600),
-                       retry_scope_by_progress=True)
+                       retry_scope_by_progress=True, news_review_policy='publication-cutoff-v1')
         status, result = self.request('/api/trading-return/experiments', payload)
         self.assertEqual(status, 201)
         self.assertFalse(result['strategy_enabled'])
         self.assertIsNone(result['strategy_path'])
         self.assertEqual(result['generation_overrides'], payload['generation_overrides'])
         self.assertEqual(result['dispatch_limit'], 4)
+        self.assertEqual(result['news_review_policy'], payload['news_review_policy'])
         for invalid in [dict(strategy_enabled=True), dict(strategy_enabled='false'),
                         dict(strategy_doc=dict(filename='leak.md', content='unwanted strategy')),
-                        dict(dispatch_limit=13), dict(generation_overrides=dict(model='another-model'))]:
+                        dict(dispatch_limit=13), dict(generation_overrides=dict(model='another-model')),
+                        dict(news_review_policy='unverified-policy')]:
             self.assertEqual(self.request('/api/trading-return/experiments', dict(payload, **invalid))[0], 400)
 
     def test_indicator_mcp_routes_temporal_inputs_and_rejects_extra_fields(self):
@@ -140,9 +142,9 @@ class ResearchAPITest(unittest.TestCase):
     def test_env_catalog_two_agents_examples_and_retired_tests(self):
         status, result = self.request('/api/trading-return')
         self.assertEqual(status, 200)
-        self.assertEqual([env['id'] for env in result['environments']], ['env-v1', 'env-v2', 'env-v3', 'env-v4', 'env-v5', 'env-v6', 'env-v7'])
+        self.assertEqual([env['id'] for env in result['environments']], ['env-v1', 'env-v2', 'env-v3', 'env-v4', 'env-v5', 'env-v6', 'env-v7', 'env-v8', 'env-v9'])
         for env in result['environments']:
-            self.assertEqual(len(env['agents']), 3 if env['kind'] == 'trading' else 2)
+            self.assertEqual(len(env['agents']), 4 if env['id'] == 'env-v9' else 3 if env['kind'] == 'trading' else 2)
             self.assertIn('今日行情：', env['question_example']['generated_question'])
             self.assertTrue(env['dependency_description'])
         for path in ('/api/trading-return/env-test', '/api/trading-return/evaluator-test'):

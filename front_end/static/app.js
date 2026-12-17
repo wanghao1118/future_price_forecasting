@@ -28,6 +28,7 @@ function hydrateIcons(root = document) { $$('[data-icon]', root).forEach(element
 const shortNames = {supply:'生产与供应', demand:'需求与经济', inventory:'库存与储备', refining:'炼化与精炼', geopolitics:'地缘与避险', logistics:'运输与交付', macro:'宏观与流动性', policy:'政策与储备', positioning:'资金与交易', weather:'天气与灾害'};
 let state = {items:[], total:0, realTotal:0, categoryTotals:{}, config:null, category:'', researchSection:'', researchSubsection:'', researchMode:'backtest', researchFamily:'all', researchQuery:'', contractId:'wti-main', marketId:'CME', query:'', source:'', asset:'', direction:'', verification:'', demo:'real', time:'', sort:'published', view:'list', page:1, perPage:10, modal:null, detailId:null, loading:true};
 state.indicatorId = '';
+state.macroFactorId = "";
 let returnFocus = null;
 let currentFormItem = null;
 let formDirty = false;
@@ -200,7 +201,7 @@ function renderNavigation() {
   $('#page-subtitle').textContent = state.category ? state.config.categories.find(category => category.id === state.category).description : `${selected.family.name} · ${selected.contract.name} · ${selected.contract.exchange}`;
   $('#page-subtitle').hidden = false;
   $$('.research-nav-item').forEach(button => {
-    const active = button.dataset.researchSection === state.researchSection && button.dataset.researchSubsection === state.researchSubsection && (!button.dataset.researchMode || button.dataset.researchMode === state.researchMode);
+    const active = button.dataset.researchSection === state.researchSection && (!button.dataset.researchSubsection || button.dataset.researchSubsection === state.researchSubsection) && (!button.dataset.researchMode || button.dataset.researchMode === state.researchMode);
     button.classList.toggle('active',active);
     if (active) button.setAttribute('aria-current','page'); else button.removeAttribute('aria-current');
   });
@@ -216,7 +217,7 @@ function renderNavigation() {
     $('.page-heading .eyebrow').textContent = 'MACRO FACTORS';
   } else if (state.researchSection) {
     const titles = {'macro-news':'Macro News','macro-factors':'Macro Factors','trading-return':({ 'model-server':'Model Server','evaluator-server':'Env Server','mcp-server':'MCP Server','bmk-backtesting':'Backtesting v1','bmk-backtesting-v2':'Backtesting v2','bmk-backtestingv3':'Backtesting v3','bmk-backtestingv4':'Backtesting v4','bmk-backtestingv5':'Backtesting v5','bmk-backtestingv6':'Backtesting v6','bmk-live':'Live Trading','experiment-leaderboard':'Leaderboard','experiment-setup':'Setup' })[state.researchSubsection] || 'Trading Return'};
-    const subtitles = {'macro-news':'All locally captured macro news · read the full text here','macro-factors':'Versioned observations · data requirements, source scope and availability','trading-return':({ 'model-server':'Trading Return · Base Server · AIHub 模型可用性与连接测试。','evaluator-server':'Trading Return · Base Server · 预测与交易环境；Env v7 同时评估交易收益和次日涨跌预测。','mcp-server':'Trading Return · Base Server · 带时间核验的检索服务。','bmk-backtesting':'Trading Return · BMK · Backtesting v1 · WTI。','bmk-backtesting-v2':'Trading Return · BMK · Backtesting v2 回测题目。','bmk-backtestingv3':'Trading Return · BMK · Backtesting v3 · Brent。','bmk-backtestingv4':'Trading Return · BMK · Backtesting v4 · SC · 2026-10-24 至 2026-11-24。','bmk-backtestingv5':'Trading Return · BMK · Backtesting v5 · AU · 2026 年 8—9 月。','bmk-backtestingv6':'Trading Return · BMK · Backtesting v6 · CME / COMEX 黄金 GC · 2026 年 8—9 月。','bmk-live':'Trading Return · BMK · 与完整日 K 同步发布的实盘题目。','experiment-leaderboard':'Trading Return · Experiment · 实验排行榜。','experiment-setup':'Trading Return · Experiment · 配置并构建实验。' })[state.researchSubsection] || 'Trading Return'};
+    const subtitles = {'macro-news':'All locally captured macro news · read the full text here','macro-factors':'选择 Factor 与时间段，按统计日期从近到远查看数据。','trading-return':({ 'model-server':'Trading Return · Base Server · AIHub 模型可用性与连接测试。','evaluator-server':'Trading Return · Base Server · 预测与交易环境；Env v7 同时评估交易收益和次日涨跌预测。','mcp-server':'Trading Return · Base Server · 带时间核验的检索服务。','bmk-backtesting':'Trading Return · BMK · Backtesting v1 · WTI。','bmk-backtesting-v2':'Trading Return · BMK · Backtesting v2 回测题目。','bmk-backtestingv3':'Trading Return · BMK · Backtesting v3 · Brent。','bmk-backtestingv4':'Trading Return · BMK · Backtesting v4 · SC · 2026-10-24 至 2026-11-24。','bmk-backtestingv5':'Trading Return · BMK · Backtesting v5 · AU · 2026 年 8—9 月。','bmk-backtestingv6':'Trading Return · BMK · Backtesting v6 · CME / COMEX 黄金 GC · 2026 年 8—9 月。','bmk-live':'Trading Return · BMK · 与完整日 K 同步发布的实盘题目。','experiment-leaderboard':'Trading Return · Experiment · 实验排行榜。','experiment-setup':'Trading Return · Experiment · 配置并构建实验。' })[state.researchSubsection] || 'Trading Return'};
     $('#page-title').innerHTML = `${escapeHTML(titles[state.researchSection])}<span class="title-dot">.</span>`;
     $('#page-subtitle').textContent = subtitles[state.researchSection];
     $('.page-heading .eyebrow').textContent = ({'macro-news':'MACRO NEWS','macro-factors':'MACRO FACTORS','trading-return':'TRADING RETURN'})[state.researchSection];
@@ -346,7 +347,7 @@ function render() {
   else {
     if (contractChart) { contractChart.destroy(); contractChart = null; }
     $('#overview').innerHTML = '';
-    if (['macro-news','macro-factors'].includes(state.researchSection)) window.MacroNews?.show({family:state.researchSubsection,mode:state.researchSection});
+    if (['macro-news','macro-factors'].includes(state.researchSection)) window.MacroNews?.show({factorId:state.macroFactorId,mode:state.researchSection});
     else if (tradingReturnResearch) window.TradingReturn?.show({subsection:state.researchSubsection});
     else if (research) { $('#research-workspace').innerHTML = ''; window.TradingReturn?.hide(); }
     else if (!indicator) {renderSavedLabel(); renderList();}
@@ -386,7 +387,7 @@ function showOverview(event) {
 function selectResearch(section, subsection, mode = state.researchMode) {
   if (['macro-news','macro-factors'].includes(section)) {
     if (section==='macro-news') subsection='all';
-    else if (!['WTI','SC','Brent'].includes(subsection)) return;
+    else {state.macroFactorId=subsection&&!['all','factors','WTI','SC','Brent'].includes(subsection)?subsection:'';subsection='all';}
     state.indicatorId=''; state.category=''; state.researchSection=section; state.researchSubsection=subsection;
     collapsedSections.delete(section === 'macro-factors' ? 'indicators' : section);saveSidebarPreferences();render();closeMenu();window.scrollTo({top:0,behavior:'auto'});return;
   }
@@ -811,7 +812,6 @@ function bindEvents() {
     if (family) toggleContractFamily(family.dataset.family);
   });
   $('#category-nav').addEventListener('click', event => {const button = event.target.closest('[data-category]');if (button) changeCategory(button.dataset.category);});
-  $('#indicator-nav').addEventListener('click', event => {const button = event.target.closest('[data-indicator]');if (button) selectIndicator(button.dataset.indicator);});
   $('#refresh-button').addEventListener('click', async () => {try {await reload(true);}catch(error){toast(error.message,true);}});
   $('#search-input').addEventListener('input', event => {
     state.query = event.target.value; state.page = 1;
@@ -856,6 +856,9 @@ async function initialize() {
     setInterval(pollUpdateStatus,15000);
     document.addEventListener('visibilitychange',() => { if (!document.hidden) pollUpdateStatus(); });
     if (new URLSearchParams(location.search).get('settings') === 'sources') $('#source-maintenance').click();
+    const macroView = new URLSearchParams(location.search).get('macro');
+    if (macroView === 'news') selectResearch('macro-news','all');
+    else if (macroView) selectResearch('macro-factors',macroView);
   } catch(error) {
     $('#overview').innerHTML = `<div class="error-banner">${escapeHTML(error.message)}<br><button class="button secondary" id="retry-init">重新连接</button></div>`;
     $('#retry-init').addEventListener('click',initialize);

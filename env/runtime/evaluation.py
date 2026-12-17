@@ -1,6 +1,10 @@
 """Persistent daily continuous-futures forecasts, with deferred live settlement."""
 
-from front_end.paths import BMK_ROOT, RESULTS_ROOT
+from env.runtime import flash1017
+from env.runtime.results_layout import (run_directory, run_directories, new_run_directory,
+                                        experiment_directory, resolve_saved_path, refresh_experiment_readme,
+                                        uses_experiment_folders)
+from front_end.paths import BMK_ROOT, RESULTS_ROOT, OPS_RUNTIME_ROOT
 
 from front_end.paths import APP_ROOT, PROJECT_ROOT
 
@@ -19,6 +23,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -32,10 +37,11 @@ from env.runtime.task_process import TaskCancelled, run_process
 from front_end.news_keywords import ENGLISH_KEYWORDS_INSTRUCTION
 from front_end.translate_news import english_search_view
 from mcp.registry import (SERVICE_IDS as COMBINED_NEWS_SERVICES, QUESTION_SERVICE,
-                                           search_class as combined_search_class, call_news_tool,
+                                           call_news_tool,
                                            verify_release as verify_combined_release)
 
-from mcp.local_search.service import (LocalNewsSearch, LocalIndicatorSearch, SEARCH_TOOL,
+from mcp.loca_lembedding_search import SERVICE_ID as EMBEDDING_SERVICE
+from mcp.local_search.service import (news_class, LocalNewsSearch, LocalIndicatorSearch, SEARCH_TOOL,
                                     INDICATOR_SEARCH_TOOL, news_search_tool, indicator_search_tool, load_indicator_context)
 from env.runtime.environment_policy import (ENV00_PROTOCOL, ENV00_TOOL_MODE, ENV02_PROTOCOL, ENV02_TOOL_MODE,
                                         ENV03_PROTOCOL, ENV03_TOOL_MODE, ENV04_PROTOCOL, ENV04_TOOL_MODE,
@@ -47,8 +53,9 @@ from bmk.benchmark import (display_time_windows, LIVE_SUBMISSION_POLICY,
 from env.runtime.trading_sessions import continuous_daily_session
 from front_end.market_indicators import _technical_calculations
 from front_end.private_config import load_private_aihub_config
-from env.registry import (ENV_V1, ENV_V2, ENV_V3, ENV_V7, V3_ENV_IDS, TRADING_ENV_IDS, aggregate_trade_metrics, environment_injection, enforce_model_input_policy,
-                                           environment_spec, evaluate_trade_case, extract_trade_decision, extract_v3_signal, extract_v7_signal,
+from env.registry import (ENV_V1, ENV_V2, ENV_V3, ENV_V7, ENV_V8, ENV_V9, DIRECTION_ENV_IDS, V3_ENV_IDS, TRADING_ENV_IDS, aggregate_trade_metrics, environment_injection, enforce_model_input_policy,
+                                           SEARCH_RUBRIC_ENV_IDS, search_rubric_module, extract_v9_signal,
+                                           environment_spec, evaluate_trade_case, extract_trade_decision, extract_v3_signal, extract_v7_signal, extract_v8_signal,
                                            normalize_environment_id, inject_bmk_question, TRADING_RULES)
 from env.agents import EvaluationAgent, workflow_version
 from mcp.time_gate_agent.local import LocalTimeGate, SUPPORTED_RETRIEVAL_POLICIES
@@ -58,6 +65,7 @@ MODEL = "gpt-6.1-sol"
 STRATEGY_ID = "gpt6.1-sol"
 ENVIRONMENT_ID = "env01"
 AIHUB_BASE_URL = "http://api.aihub.woa.com/standard/v1"
+AIHUB_FLASH_1017 = "deepseek-v4.1-flash-1017"
 # These are the models that passed the team's AIHub text smoke test.  The list
 # is deliberately explicit: AIHub's catalog endpoint is not available to this
 # project, and a model only enters the leaderboard after a successful probe.
@@ -65,11 +73,11 @@ AIHUB_MODELS = (
     "deepseek-v4-pro", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
     "gpt-6-astra", "claude-haiku-5-5", "claude-fable-5-1", "deepseek-v4.1-flash",
     "kimi-k3.1-pro", "kimi-k3", "glm-5.3", "glm-5.3-flash", "hy3", "hy4-preview",
-    "doubao-seed-2-0-lite-260428", "qwen3.7-plus")
+    "doubao-seed-2-0-lite-260428", "qwen3.7-plus", AIHUB_FLASH_1017)
 AIHUB_FAMILIES = {
     "gpt-6.1-sol": "gpt", "gpt-6.1-terra": "gpt", "gpt-6-sol": "gpt",
     "gpt-6-luna": "gpt", "gpt-6-astra": "gpt", "deepseek-v4-pro": "deepseek",
-    "deepseek-v4.1-flash": "deepseek", "claude-haiku-5-5": "claude",
+    "deepseek-v4.1-flash": "deepseek", AIHUB_FLASH_1017: "deepseek", "claude-haiku-5-5": "claude",
     "claude-fable-5-1": "claude", "kimi-k3.1-pro": "kimi", "kimi-k3": "kimi",
     "glm-5.3": "glm", "glm-5.3-flash": "glm", "hy3": "hy", "hy4-preview": "hy",
     "doubao-seed-2-0-lite-260428": "doubao", "qwen3.7-plus": "qwen"}
@@ -79,8 +87,9 @@ AIHUB_STRATEGY_PREFIX = "aihub-"
 # AIHub adapter or counted by the historical AIHub-only experiments.
 CODEX_MODELS = ("gpt-6.2-astra",)
 CODEX_FAMILIES = {"gpt-6.2-astra": "gpt"}
-AVAILABLE_MODELS = AIHUB_MODELS + CODEX_MODELS
-MODEL_FAMILIES = {**AIHUB_FAMILIES, **CODEX_FAMILIES}
+CHAT_MODELS = AIHUB_MODELS + (flash1017.MODEL,)
+AVAILABLE_MODELS = CHAT_MODELS + CODEX_MODELS
+MODEL_FAMILIES = {**AIHUB_FAMILIES, **CODEX_FAMILIES, flash1017.MODEL: "deepseek"}
 CODEX_STRATEGY_PREFIX = "codex-"
 
 # Frozen news snapshots are identical for queued model runs. Keep a tiny
@@ -141,6 +150,8 @@ def _compact_news_snapshot(articles):
 
 
 def strategy_id_for_model(model):
+    if model == flash1017.MODEL:
+        return flash1017.STRATEGY
     if model in CODEX_MODELS:
         return CODEX_STRATEGY_PREFIX + model
     return AIHUB_STRATEGY_PREFIX + model
@@ -209,15 +220,15 @@ V7_SIGNAL_SCHEMA['required'].append('next_day_direction')
 
 def output_schema_for_environment(environment_id=ENV_V1):
     environment_id = normalize_environment_id(environment_id)
-    if environment_id == ENV_V7:
+    if environment_id in DIRECTION_ENV_IDS:
         return V7_SIGNAL_SCHEMA
     return V3_SIGNAL_SCHEMA if environment_id in V3_ENV_IDS else TRADE_SCHEMA if environment_id == ENV_V2 else PRICE_SCHEMA
 
 
 def extract_output_for_environment(output, environment_id=ENV_V1, current_price=None):
     environment_id = normalize_environment_id(environment_id)
-    if environment_id == ENV_V7:
-        return extract_v7_signal(output)
+    if environment_id in DIRECTION_ENV_IDS:
+        return {ENV_V7: extract_v7_signal, ENV_V8: extract_v8_signal, ENV_V9: extract_v9_signal}[environment_id](output)
     return extract_v3_signal(output) if environment_id in V3_ENV_IDS else extract_trade_decision(output) if environment_id == ENV_V2 else extract_forecast(output, current_price)
 
 
@@ -288,7 +299,7 @@ def answer_format_feedback(output, current_price=None, document_required=False, 
             raise ValueError("Missing public_analysis.analysis_document")
     except ValueError as error:
         contract = ("Include direction (long, short or flat), independent next_day_direction (up, down or flat), reason and public_analysis.analysis_document; do not submit lots or exit orders."
-                    if normalize_environment_id(environment_id) == ENV_V7 else
+                    if normalize_environment_id(environment_id) in DIRECTION_ENV_IDS else
                     "Include direction (long, short or flat), reason and public_analysis.analysis_document; do not submit lots or exit orders."
                     if normalize_environment_id(environment_id) in V3_ENV_IDS else
                     "Include buy_long, buy_short, sell_long, sell_short, reason and public_analysis.analysis_document."
@@ -300,7 +311,7 @@ def answer_format_feedback(output, current_price=None, document_required=False, 
                 "forecast fields. Escape quotations inside strings. Do not shorten the analysis document.")
     return None
 ROOT = APP_ROOT
-DEFAULT_ROOT = RESULTS_ROOT / 'evaluations'
+DEFAULT_ROOT = OPS_RUNTIME_ROOT / 'evaluations'
 SKILL_ROOT = ROOT.parent / "strategy" / "search"
 PUBLIC_CASE_FIELDS = ("case_id", "family", "contract_id", "contract_code", "currency", "unit",
                       "input_date", "target_date", "current_price", "question", "news_cutoff_exclusive",
@@ -663,10 +674,12 @@ def write_json(path, value):
         os.fsync(output.fileno())
         temporary = output.name
     os.replace(temporary, path)
+    if path.name == 'run.json' and path.parent.parent.name == 'runs' and (path.parent.parent.parent / 'config.json').is_file():
+        refresh_experiment_readme(path.parent.parent.parent)
 
 
 def read_json(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    return json.loads(resolve_saved_path(path).read_text(encoding="utf-8"))
 
 
 def finite_price(value):
@@ -789,7 +802,7 @@ class CodexPricePredictor:
             raise RuntimeError("未发现 codex CLI；评估需要本机已有登录")
 
     def predict(self, material, work, search_context=None):
-        if isinstance(search_context, dict) and (search_context.get('macro_indicator_manifest') or search_context.get('macro_news_manifest')):
+        if isinstance(search_context, dict) and (search_context.get('macro_indicator_manifest') or search_context.get('macro_news_manifest') or search_context.get('market_data_manifest') or search_context.get('contract_indicator_manifest')):
             raise ValueError('Macro Factors Search 实验目前需要 AIHub 模型')
         work = Path(work).resolve()
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -870,7 +883,7 @@ class CodexPricePredictor:
             evaluator_injection = material.get("environment_injection") or case.get("environment_injection") or environment_injection(trading_environment)
             evaluator_injection = enforce_model_input_policy(trading_environment, evaluator_injection)
             answer_contract = ("Submit trading direction (long, short or flat) AND independent next_day_direction (up, down or flat); the host sizes and exits trades. "
-                               if trading_environment == ENV_V7 else
+                               if trading_environment in DIRECTION_ENV_IDS else
                                "Submit only direction (long, short or flat); the host sizes and exits trades. "
                                if trading_environment in V3_ENV_IDS else
                                "Make a daily trading decision using buy_long, buy_short, sell_long and sell_short lots. "
@@ -926,6 +939,8 @@ class CodexPricePredictor:
                     "prompt_sha256": digest(instruction), "schema_sha256": digest(output_schema)})
             if search_context.get("news_service") in COMBINED_NEWS_SERVICES:
                 instruction = instruction.replace("search_news searches already-collected local news", "search_news searches the frozen local archive and NeoData behind the host timestamp and answer-leak Gate Agent")
+            if search_context.get("news_service") == EMBEDDING_SERVICE:
+                instruction = instruction.replace("using keywords and ", "using an English semantic query and ")
             if search_context.get("news_service") == QUESTION_SERVICE:
                 instruction = instruction.replace("Search up to 8 times, using keywords and optional limit (1 to 8); choose queries yourself. " + ENGLISH_KEYWORDS_INSTRUCTION,
                     "Ask search_news a research question and optional limit (1 to 8); do not submit keywords. Its Search Agent designs English queries, receives only Time Gate-approved news, and returns an evidence-backed answer with citations. The host's target question and cutoff remain frozen.")
@@ -977,6 +992,8 @@ class AIHubPricePredictor:
     def __init__(self, model, api_key=None, base_url=None, timeout=None,
                  max_output_tokens=None, max_rounds=18, gateway_timeout=None, request_slots=None,
                  api_protocol=None, reasoning_effort=None, provider=None):
+        if flash1017.WORKER:
+            raise RuntimeError("AIHub disabled in direct Flash 1017 worker")
         if model not in AIHUB_MODELS:
             raise ValueError("AIHub 型号未通过连通性测试")
         if not api_key:
@@ -995,7 +1012,7 @@ class AIHubPricePredictor:
         self.max_rounds = max_rounds
         self.request_slots = request_slots
         self.api_protocol = api_protocol or ("responses" if model.startswith("gpt-") else "chat")
-        self.reasoning_effort = reasoning_effort
+        self.reasoning_effort = "high" if model == AIHUB_FLASH_1017 and reasoning_effort is None else reasoning_effort
         self.provider = provider or self.provider_overrides.get(model)
         if self.provider is not None and not re.fullmatch(r"[a-z0-9_-]+", self.provider):
             raise ValueError("AIHub provider 无效")
@@ -1046,7 +1063,15 @@ class AIHubPricePredictor:
             except LiveSubmissionDeadlineExceeded:
                 raise
             except (RuntimeError, TimeoutError, URLError) as error:
-                provider_retry_once = any(code in str(error) for code in ("HTTP 500，3006", "HTTP 500，1011"))
+                if 'HTTP 429，1010' in str(error) and 'project_' in str(getattr(error,'provider_detail','')):
+                    from .request_budget import defer
+                    defer(self.api_key,self.base_url)
+                # Gateway routes can return 3001/3005 while peer requests on
+                # the same authorized gateway still succeed. Retry once with
+                # the identical request and credentials. Project
+                # quota/auth failures (for example 401/2005) remain fail-fast.
+                provider_retry_once = any(code in str(error) for code in
+                    ("HTTP 500，3006", "HTTP 500，1011", "HTTP 550，3006", "HTTP 401，3001", "HTTP 402，3005"))
                 transient = isinstance(error, (TimeoutError, URLError)) or any(code in str(error) for code in
                     ("HTTP 429", "HTTP 502", "HTTP 503", "HTTP 504", "TimeoutError", "URLError")) or provider_retry_once
                 work = getattr(self._request_context, "work", None)
@@ -1067,6 +1092,9 @@ class AIHubPricePredictor:
                 time.sleep(delay)
 
     def _request_impl(self, payload, protocol="chat"):
+        from .request_budget import acquire, settle
+        reservation = acquire(self.api_key,self.base_url,payload,remaining=self._remaining_live_time,
+                              work=getattr(self._request_context,'work',None))
         import uuid as _uuid
         client_timeout, gateway_timeout = self.timeout, self.gateway_timeout
         remaining = self._remaining_live_time()
@@ -1108,6 +1136,7 @@ class AIHubPricePredictor:
             error.provider_detail = safe_detail[:2000]
             error.provider_trace_id = trace_id if isinstance(trace_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,200}", trace_id) else None
             raise error
+        settle(reservation, data.get('usage'), work=getattr(self._request_context, 'work', None))
         # Diagnose empty/truncated provider responses without storing any
         # provider-private reasoning or raw response body.
         work = getattr(self._request_context, "work", None)
@@ -1209,9 +1238,7 @@ class AIHubPricePredictor:
             raise ValueError("env00 缺少冻结技术指标上下文")
         write_json(work / "search-context.json", search_context)
         indicators = load_indicator_context(work / "search-context.json") if indicator_required else []
-        search_class = LocalNewsSearch
-        if search_context.get("news_service") in COMBINED_NEWS_SERVICES:
-            search_class = combined_search_class(search_context["news_service"])
+        search_class = news_class(search_context.get("news_service"))
         search = (search_class(case, articles, work / "search",
                                   snapshot_sha256=search_context.get("news_snapshot_sha256"))
                   if news_enabled else None)
@@ -1244,6 +1271,21 @@ class AIHubPricePredictor:
             spec = macro_news_search.tool
             chat_macro_tools.append({'type':'function','function':{'name':spec['name'],'description':spec['description'],'parameters':spec['inputSchema']}})
             responses_macro_tools.append({'type':'function','name':spec['name'],'description':spec['description'],'parameters':spec['inputSchema']})
+        market_search = None
+        if search_context.get('market_data_manifest'):
+            from env.runtime.experiment_market_data import BoundMarketData
+            market_search = BoundMarketData(search_context, work)
+            for spec in market_search.tools:
+                chat_macro_tools.append({'type':'function','function':{'name':spec['name'],'description':spec['description'],'parameters':spec['inputSchema']}})
+                responses_macro_tools.append({'type':'function','name':spec['name'],'description':spec['description'],'parameters':spec['inputSchema']})
+
+        contract_search = None
+        if search_context.get('contract_indicator_manifest'):
+            from env.runtime.experiment_contract_indicators import BoundContractIndicators
+            contract_search = BoundContractIndicators(search_context, work)
+            for spec in contract_search.tools:
+                chat_macro_tools.append({'type':'function','function':{'name':spec['name'], 'description':spec['description'], 'parameters':spec['inputSchema']}})
+                responses_macro_tools.append({'type':'function','name':spec['name'], 'description':spec['description'], 'parameters':spec['inputSchema']})
 
         skill_block = ""
         skill_material = material.get("skill") if isinstance(material, dict) else None
@@ -1262,11 +1304,25 @@ class AIHubPricePredictor:
                 'Only the tools explicitly supplied by this host are allowed.\n')
         if macro_news_search is not None:
             experiment_block += '\nActively call macro_news_search to retrieve relevant local Macro News article bodies before answering. The host alone binds cutoff '+macro_news_search.cutoff+'. Use English keywords and a publication time interval. Full bodies must pass time and answer-leakage checks. Numerical factors are queried separately with macro_factors_search when enabled.\n'
+        if market_search is not None:
+            experiment_block += ('\nActively use each selected market-data MCP: ' + ', '.join(market_search.manifest['providers']) +
+                '. First list datasets, then describe a relevant dataset and execute its query tool at least once before answering. '
+                'Use explicit historical query dates strictly before host cutoff ' + market_search.cutoff +
+                '. Date-only values use a conservative whole-day bound; choose earlier complete days. Historical prices may be available; '
+                'revised macro/fundamental values need pre-cutoff release AND version evidence. Supplier permission errors, empty results '
+                'and unverifiable histories mean unknown, never invent values or automatically repeat requests. Eight supplier requests '
+                'per case maximum. Field discovery and health checks alone do not count as querying the source.\n')
+        if contract_search is not None:
+            experiment_block += ('\nActively call list_indicator_contracts and indicator_search from the independent Indicator Search MCP. '
+                'This is separate from the built-in search_indicators tool and does not replace it. Query an exact available month contract, '
+                'a historical interval and the frozen data_cutoff ' + contract_search.cutoff + '. Sources are immutable captured caches; '
+                'there is no automatic source refresh or substitution. Completed historical bars are retrospectively obtained, not certified PIT. '
+                'Unavailable series and failed audits contain no values; report them as unknown.\n')
         trading_environment = normalize_environment_id(material.get("trading_environment_id", case.get("environment_id", ENV_V1)))
         evaluator_injection = material.get("environment_injection") or case.get("environment_injection") or environment_injection(trading_environment)
         evaluator_injection = enforce_model_input_policy(trading_environment, evaluator_injection)
         answer_contract = ("Submit trading direction (long, short or flat) AND independent next_day_direction (up, down or flat); the host sizes and exits trades. "
-                           if trading_environment == ENV_V7 else
+                           if trading_environment in DIRECTION_ENV_IDS else
                            "Submit only direction (long, short or flat); the host sizes and exits trades. "
                            if trading_environment in V3_ENV_IDS else
                            "You are in the daily trading environment. Decide buy_long, buy_short, sell_long and sell_short lots. "
@@ -1274,7 +1330,7 @@ class AIHubPricePredictor:
                            if trading_environment in TRADING_ENV_IDS else
                            "You are in the daily prediction environment. Forecast the next trading day. ")
         output_constraints = ("direction must be long, short or flat; next_day_direction must independently be up, down or flat, even when not trading. Do not submit lots or exit orders. "
-                             if trading_environment == ENV_V7 else
+                             if trading_environment in DIRECTION_ENV_IDS else
                              "direction must be long, short or flat. Do not submit lots or exit orders. "
                              if trading_environment in V3_ENV_IDS else
                              "All four action fields must be non-negative integers. buy_long and buy_short cannot both be positive, and sell_long and sell_short cannot both be positive. "
@@ -1334,6 +1390,19 @@ class AIHubPricePredictor:
                 raise_for_failed_review(result)
 
         while request_count < self.max_rounds:
+            final_budget_turn=(case.get('news_review_policy')=='publication-cutoff-v1'
+                               and self.max_rounds>1 and request_count==self.max_rounds-1)
+            if final_budget_turn:
+                notice=('This is the final allowed model turn. Return the required final JSON now, '
+                        'using only the actual tool results already received. Mark missing facts unknown '
+                        'and choose flat if the evidence cannot support a direction. Do not invent data '
+                        'or request more tools. All required retrieval and output validations still apply.')
+                conversation.append({'type':'user_message','source':'tool_budget','text':notice})
+                if responses_mode:
+                    response_input=([{'role':'user','content':notice}] if response_id else
+                                    list(response_input)+[{'role':'user','content':notice}])
+                else:
+                    messages.append({'role':'user','content':notice})
             # Keep visible work even if the next provider request times out.
             write_json(work / "conversation.partial.json", _safe_trace({
                 "protocol": case_protocol(case, environment), "environment_id": environment, "tool_mode": tool_mode(search_context), "status": "running",
@@ -1344,7 +1413,7 @@ class AIHubPricePredictor:
             if responses_mode:
                 payload = {"model": self.model, "input": response_input,
                            "tools": ([responses_news_tool] if news_enabled else []) + [responses_indicator_tool] + responses_macro_tools,
-                           "tool_choice": "required" if not response_id else "auto",
+                           "tool_choice": "none" if final_budget_turn else "required" if not response_id else "auto",
                            "max_output_tokens": self.max_output_tokens, "stream": False}
                 if response_id:
                     # Let Responses retain the previous output and continue
@@ -1371,6 +1440,14 @@ class AIHubPricePredictor:
                         feedback = 'Before submitting, call macro_factors_search with the exact host cutoff. A verified no_results response is valid; never invent missing data.'
                     if macro_news_search is not None and not macro_news_search.successful:
                         feedback = 'Before submitting, call macro_news_search with English keywords and a valid publication interval. A verified no_results response is valid; never invent missing news.'
+                    if market_search is not None and market_search.missing:
+                        feedback = 'Before submitting, describe and query a dataset from each of: ' + ', '.join(sorted(market_search.missing)) + '. Use explicit earlier complete days before the host cutoff. Supplier rejection or audited no_results may be reported unknown; discovery alone is insufficient.'
+                    if contract_search is not None and not contract_search.queried:
+                        feedback = 'Before submitting, call indicator_search with an exact contract, valid interval and frozen cutoff. Listing contracts alone is insufficient.'
+                    if case.get('news_review_policy')=='publication-cutoff-v1' and not any(
+                            t.get('type')=='tool_result' and t.get('tool') in ('search_news','macro_news_search')
+                            and t.get('result',{}).get('articles') for t in conversation):
+                        feedback='Before submitting, retrieve at least one actual pre-cutoff news article overall. Macro News may return no_results. Try alternative English asset, oil inventory, supply or demand keywords in search_news; never invent news.'
                     if feedback and format_repairs < 2 and request_count < self.max_rounds:
                         format_repairs += 1
                         conversation.append({"type": "user_message", "text": feedback, "source": "format_validation"})
@@ -1407,6 +1484,10 @@ class AIHubPricePredictor:
                         result = macro_news_search.call(arguments)
                     elif name == 'macro_factors_search':
                         result = macro_search.call(arguments)
+                    elif contract_search is not None and name in ('list_indicator_contracts', 'indicator_search'):
+                        result = contract_search.call(name, arguments)
+                    elif market_search is not None and name in market_search.owners:
+                        result = market_search.call(name, arguments)
                     else:
                         result = indicator_search.call(arguments)
                     next_input.append({"type": "function_call_output", "call_id": tool_id,
@@ -1427,7 +1508,7 @@ class AIHubPricePredictor:
                        # Force the first turn to use env01. After a tool result,
                        # auto lets the model decide whether another search is
                        # useful or it is ready to answer.
-                       "tool_choice": "required" if initial_tool_choice and self.model != "claude-fable-5-1" else "auto",
+                       "tool_choice": "none" if final_budget_turn else "required" if initial_tool_choice and self.model != "claude-fable-5-1" else "auto",
                        "stream": False,
                        "max_tokens": self.max_output_tokens}
             if self.model.startswith("gpt-"):
@@ -1458,6 +1539,14 @@ class AIHubPricePredictor:
                     feedback = 'Before submitting, call macro_factors_search with the exact host cutoff. A verified no_results response is valid; never invent missing data.'
                 if macro_news_search is not None and not macro_news_search.successful:
                     feedback = 'Before submitting, call macro_news_search with English keywords and a valid publication interval. A verified no_results response is valid; never invent missing news.'
+                if market_search is not None and market_search.missing:
+                    feedback = 'Before submitting, describe and query a dataset from each of: ' + ', '.join(sorted(market_search.missing)) + '. Use explicit earlier complete days before the host cutoff. Supplier rejection or audited no_results may be reported unknown; discovery alone is insufficient.'
+                if contract_search is not None and not contract_search.queried:
+                    feedback = 'Before submitting, call indicator_search with an exact contract, valid interval and frozen cutoff. Listing contracts alone is insufficient.'
+                if case.get('news_review_policy')=='publication-cutoff-v1' and not any(
+                        t.get('type')=='tool_result' and t.get('tool') in ('search_news','macro_news_search')
+                        and t.get('result',{}).get('articles') for t in conversation):
+                    feedback='Before submitting, retrieve at least one actual pre-cutoff news article overall. Macro News may return no_results. Try alternative English asset, oil inventory, supply or demand keywords in search_news; never invent news.'
                 if feedback and format_repairs < 2 and request_count < self.max_rounds:
                     format_repairs += 1
                     conversation.append({"type": "user_message", "text": feedback, "source": "format_validation"})
@@ -1472,6 +1561,7 @@ class AIHubPricePredictor:
             # Only preserve function name/arguments; opaque provider reasoning
             # fields are never copied to the audit transcript.
             safe_calls = []
+            invalid_calls = []
             for call in calls:
                 if not isinstance(call, dict):
                     continue
@@ -1484,8 +1574,25 @@ class AIHubPricePredictor:
                     except ValueError:
                         arguments = {}
                 if name not in permitted_tools or not isinstance(arguments, dict):
-                    raise RuntimeError("AIHub 调用了未授权的 " + environment + " 工具")
+                    invalid_calls.append(str(name)[:120])
+                    continue
                 safe_calls.append((call, arguments))
+            if invalid_calls:
+                # Never execute any part of a malformed tool batch. Give the
+                # model bounded feedback without discarding earlier evidence.
+                conversation.append({'type':'tool_request_rejected','tools':invalid_calls,'request':request_count})
+                repairs=sum(t.get('source')=='tool_validation' for t in conversation)
+                if repairs<2 and request_count<self.max_rounds:
+                    feedback=('The last tool batch was rejected and none of it was executed. Unsupported '
+                              'tool name or non-object arguments: '+', '.join(invalid_calls)+'. Use only these '
+                              'exact function names: '+', '.join(sorted(permitted_tools))+'. Reissue the '
+                              'needed valid calls using their provided JSON schemas. Do not invent tools.')
+                    messages.append({'role':'user','content':feedback})
+                    conversation.append({'type':'user_message','source':'tool_validation','text':feedback})
+                    continue
+                raise RuntimeError('AIHub 调用了未授权的 '+environment+' 工具：'+', '.join(invalid_calls))
+            for call, arguments in safe_calls:
+                name=(call.get('function') or {}).get('name')
                 conversation.append({"type": "tool_call", "server": environment, "tool": name,
                                      "arguments": arguments, "request": request_count,
                                      "tool_call_id": call.get("id")})
@@ -1508,6 +1615,10 @@ class AIHubPricePredictor:
                     result = macro_news_search.call(arguments)
                 elif name == 'macro_factors_search':
                     result = macro_search.call(arguments)
+                elif contract_search is not None and name in ('list_indicator_contracts', 'indicator_search'):
+                    result = contract_search.call(name, arguments)
+                elif market_search is not None and name in market_search.owners:
+                    result = market_search.call(name, arguments)
                 else:
                     result = indicator_search.call(arguments)
                 tool_id = call.get("id") or ("call-{}".format(request_count))
@@ -1530,7 +1641,7 @@ class AIHubPricePredictor:
             "validation_errors": ["预测已返回，正在校验交互记录"]}))
         trace = self._write_trace(work, conversation, usage_rows, request_count, public_analysis)
         extract_output_for_environment(final_text, trading_environment, material.get("question", {}).get("current_price"))
-        write_json(work / "aihub-usage.json", {"model": self.model, "requests": request_count, "usage": usage_rows})
+        write_json(work / ("direct-usage.json" if self.model == flash1017.MODEL else "aihub-usage.json"), {"model": self.model, "requests": request_count, "usage": usage_rows})
         return final_text
 
     def _write_trace(self, work, conversation, usage_rows, request_count, public_analysis=None):
@@ -1541,6 +1652,10 @@ class AIHubPricePredictor:
         macro_calls = macro_receipts(work, context)
         from env.runtime.experiment_macro_news import receipts as oil_macro_receipts
         macro_news_calls = oil_macro_receipts(work, context)
+        from env.runtime.experiment_market_data import receipts as market_receipts
+        market_calls = market_receipts(work, context)
+        from env.runtime.experiment_contract_indicators import receipts as contract_receipts
+        contract_calls = contract_receipts(work, context)
         case = context.get("case", {})
         environment = context_environment(context)
         news_enabled = environment in NEWS_SEARCH_ENVIRONMENTS
@@ -1563,16 +1678,36 @@ class AIHubPricePredictor:
                  "macro_news_count": sum(row.get('returned_count',0) for row in macro_news_calls),
                  "macro_indicator_call_count": len(macro_calls),
                  "macro_indicator_count": sum(row.get('returned_count',0) for row in macro_calls),
+                 "market_data_calls": [{k:v for k,v in row.items() if k not in ('request','response','provider_response','agent_decision')} for row in market_calls],
+                 "market_data_call_count": len(market_calls),
+                 "market_data_query_count": sum(bool(row['query_attempted']) for row in market_calls),
+                 "contract_indicator_calls": [{k:v for k,v in row.items() if k not in ('request','response')} for row in contract_calls],
+                 "contract_indicator_call_count": len(contract_calls),
+                 "contract_indicator_query_count": sum(bool(row['query_attempted']) for row in contract_calls),
+                 "contract_indicator_count": sum(row.get('returned_count', 0) for row in contract_calls),
                  "conversation_available": bool(conversation), "validation_errors": [],
                  "api_requests": request_count, "observed_usage": usage_rows,
                  "public_analysis": _safe_trace(public_analysis) if public_analysis else None,
                  **retrieval_metadata(case)}
-        if news_enabled and not calls:
+        if news_enabled and (not calls or (context.get("news_service") in ("local-search", EMBEDDING_SERVICE)
+                                         and not any(c["status"] in ("ok", "no_results") for c in calls))):
             trace["validation_errors"].append("模型未完成至少一次经环境校验的主动新闻搜索")
         if context.get('macro_indicator_manifest') and not any(row['status'] in ('ok','no_results') for row in macro_calls):
             trace['validation_errors'].append('模型未完成至少一次 Macro Factors Search 宏观指标检索')
         if context.get('macro_news_manifest') and not any(row['status'] in ('ok','no_results') for row in macro_news_calls):
             trace['validation_errors'].append('Model did not complete Macro News retrieval')
+        if case.get('news_review_policy')=='publication-cutoff-v1' and not trace['news_count'] and not any(
+                row.get('response',{}).get('articles') for row in macro_news_calls):
+            trace['validation_errors'].append('总体未召回到可用新闻')
+        if context.get('market_data_manifest'):
+            from env.runtime.experiment_market_data import verify as verify_market
+            queried = {row['request']['tool'].removesuffix('_query') + '_search_mcp'
+                       for row in market_calls if row['query_attempted']}
+            missing = set(verify_market(context)['providers']) - queried
+            if missing:
+                trace['validation_errors'].append('Model did not query selected market source: ' + ', '.join(sorted(missing)))
+        if context.get('contract_indicator_manifest') and not any(row['query_attempted'] for row in contract_calls):
+            trace['validation_errors'].append('Model did not query independent Indicator Search')
         if not news_enabled and (calls or any(item.get("type") in ("tool_call", "tool_result") and item.get("tool") not in allowed_tools(context) for item in conversation)):
             trace["validation_errors"].append("env00 禁止新闻和其他搜索工具")
         if indicator_required and not any(call.get("status") in ("ok", "no_results") for call in indicator_calls):
@@ -1599,6 +1734,26 @@ class AIHubPricePredictor:
         return read_json(path)
 
 
+class Flash1017Predictor(AIHubPricePredictor):
+    """Reuse the frozen MCP tool loop only. All HTTP runs via the direct client."""
+    def __init__(self, max_output_tokens=flash1017.budget.FORECAST, max_rounds=18, timeout=1500, gateway_timeout=1200):
+        if not flash1017.WORKER:
+            raise RuntimeError("Flash 1017 requires an isolated worker")
+        self.model = flash1017.MODEL
+        self.provider = flash1017.PROVIDER
+        self.api_protocol = "chat"
+        self.reasoning_effort = None
+        self.max_output_tokens = max_output_tokens
+        self.max_rounds = max_rounds
+        self.timeout, self.gateway_timeout = timeout, gateway_timeout
+        self._request_context = threading.local()
+
+    def _request(self, payload, protocol="chat", *, max_attempts=1):
+        if protocol != "chat" or max_attempts != 1:
+            raise ValueError("unsupported_flash1017_request")
+        return flash1017.request(payload, self._request_context.work, self.timeout), None
+
+
 def _safe_trace(value):
     """Exclude credentials and opaque/hidden reasoning from downloadable artifacts."""
     private = {"authorization", "api_key", "apikey", "access_token", "refresh_token", "id_token",
@@ -1623,7 +1778,7 @@ def _save_cli_events(work, events):
 
 def _contained_file(root, name):
     root = Path(root).resolve()
-    path = Path(name)
+    path = resolve_saved_path(name)
     path = path.resolve() if path.is_absolute() else (root / path).resolve()
     if root not in path.parents or not path.is_file():
         raise ValueError("搜索审计文件路径无效")
@@ -1686,11 +1841,15 @@ def _replay_retrieval_calls(context, calls, indicators=False):
             rows = read_json(context["news_snapshot_path"])
             if digest(rows) != context.get("news_snapshot_sha256"):
                 raise ValueError("新闻重放快照校验失败")
-            search = LocalNewsSearch(case, rows, Path(directory) / "search")
+            search = news_class(context.get("news_service"))(
+                case, rows, Path(directory) / "search", snapshot_sha256=context["news_snapshot_sha256"])
         for call in calls:
             arguments = call["request"].get("arguments", {})
             if indicators:
                 response = search.call(arguments)
+            elif context.get("news_service") in ("local-search", EMBEDDING_SERVICE):
+                search.replay = call["replay"]
+                response = call_news_tool(search, arguments)
             elif not isinstance(arguments, dict) or set(arguments) - {"keywords", "limit"} or "keywords" not in arguments:
                 response = search.invalid_call(arguments)
             else:
@@ -1698,7 +1857,7 @@ def _replay_retrieval_calls(context, calls, indicators=False):
                 # Keep their offline replay faithful; live MCP calls always enforce English.
                 search._legacy_keyword_replay = call["request"].get("news_keywords_language") != "en"
                 response = search.search(arguments["keywords"], arguments.get("limit", 5))
-            if (not indicators and call["request"].get("news_content_policy") != "full_stored_body"
+            if (not indicators and call["request"].get("news_content_policy") not in ("full_stored_body", "stored_paragraph")
                     and response.get("status") in ("ok", "no_results")):
                 response = _legacy_news_response(response)
             if digest(response) != call["response_sha256"]:
@@ -1777,9 +1936,15 @@ def _search_receipts(work, *, allow_failed_review=False):
                       "receipt_sha256": row["receipt_sha256"], "response_sha256": receipt["response_sha256"],
                       "started_at": receipt.get("started_at"), "finished_at": receipt.get("finished_at"),
                       "time_gate": gate_summary, "response": response, "request": files["request"]})
+        if context.get("news_service") in ("local-search", EMBEDDING_SERVICE):
+            review = gate.get("semantic_review", {})
+            gate_summary.update({k: review[k] for k in ("model", "status", "checked", "accepted", "rejected") if k in review})
+            calls[-1]["replay"] = {"review": review, "vector": files["raw_recall"].get("query_vector")}
     if executions > 8:
         raise ValueError("新闻搜索执行次数超过环境额度")
     _replay_retrieval_calls(context, calls)
+    for call in calls:
+        call.pop("replay", None)
     return calls
 
 
@@ -1924,7 +2089,7 @@ def _capture_trace(work, raw, strict=True, status="completed"):
                     arguments = json.loads(arguments)
                 except ValueError:
                     arguments = {}
-            news_argument = "question" if context.get("news_service") == QUESTION_SERVICE else "keywords"
+            news_argument = {QUESTION_SERVICE: "question", EMBEDDING_SERVICE: "query"}.get(context.get("news_service"), "keywords")
             allowed_arguments = ({news_argument, "limit"} if tool_name == "search_news" else
                                  set(indicator_search_tool(case)["inputSchema"]["properties"]))
             required = news_argument if tool_name == "search_news" else "indicator"
@@ -2083,10 +2248,12 @@ def strategies():
     for model in AIHUB_MODELS:
         rows.append({"id": AIHUB_STRATEGY_PREFIX + model, "name": model, "family": AIHUB_FAMILIES.get(model, model.split("-", 1)[0]),
                      "model": model, "runner": "AIHub Chat Completions", "provider": AIHubPricePredictor.provider_overrides.get(model),
-                     "environment_id": ENVIRONMENT_ID, "metric": "accuracy_and_mae", "reasoning_effort": "medium",
+                     "environment_id": ENVIRONMENT_ID, "metric": "accuracy_and_mae", "reasoning_effort": "high" if model == AIHUB_FLASH_1017 else "medium",
                      "protocol": EVALUATION_PROTOCOL, "forecast_fields": list(FORECAST_FIELDS),
                      "web_search": False, "news_source": "已爬取本地新闻", "tool_mode": TOOL_MODE,
                      "reasoning_capture": REASONING_CAPTURE})
+    rows.append(dict(rows[0], id=flash1017.STRATEGY, name=flash1017.MODEL, model=flash1017.MODEL,
+                     runner=flash1017.RUNNER, provider=flash1017.PROVIDER, family="deepseek", reasoning_effort=None))
     for model in CODEX_MODELS:
         rows.append({"id": CODEX_STRATEGY_PREFIX + model, "name": model, "family": CODEX_FAMILIES.get(model, "gpt"),
                      "model": model, "runner": "Codex CLI", "provider": "Codex",
@@ -2109,13 +2276,16 @@ class EvaluationCancelled(RuntimeError):
 
 
 class EvaluationManager:
-    def __init__(self, root, benchmark_store, news_store, predictor=None, memory_leakage_agent=None):
+    def __init__(self, root, benchmark_store, news_store, predictor=None, memory_leakage_agent=None,
+                 search_rubric_caller=None, data_eval_caller=None):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.benchmark_store = benchmark_store
         self.news_store = news_store
         self.predictor = predictor
         self.memory_leakage_agent = memory_leakage_agent
+        self.search_rubric_caller = search_rubric_caller
+        self.data_eval_caller = data_eval_caller
         self._lock = threading.RLock()
         self._threads = {}
         self._cancel_events = {}
@@ -2155,6 +2325,63 @@ class EvaluationManager:
             if record.get('status') != 'completed':
                 record.update(status='paused', paused_at=now(), finished_at=None, error='Paused by user; checkpoints retained')
                 write_json(path / 'run.json', record)
+
+    def interrupt_stalled_run(self, run_id, *, inactive_before, timeout=5):
+        """Stop only this verified worker, including an orphan after server reload."""
+        from .evaluation_control import has_recent_case_activity
+        path = self._path(run_id)
+        if not _locked(path / 'execution.lock') or has_recent_case_activity(path, inactive_before):
+            return False
+        record = read_json(path / 'run.json')
+        for key in ('updated_at', 'resumed_at', 'started_at'):
+            try:
+                if datetime.fromisoformat(str(record.get(key)).replace('Z', '+00:00')).timestamp() >= inactive_before:
+                    return False
+            except (ValueError, TypeError):
+                pass
+        with self._lock:
+            thread = self._threads.get(run_id)
+            if thread and thread.is_alive():
+                self._cancel_events.setdefault(run_id, threading.Event()).set()
+        if thread and thread.is_alive():
+            thread.join(timeout=timeout)
+        if _locked(path / 'execution.lock'):
+            record = read_json(path / 'run.json')
+            pid = record.get('owner_pid')
+            if type(pid) is not int or pid <= 1 or pid == os.getpid():
+                raise RuntimeError('Cannot verify the stalled evaluation worker PID')
+
+            def stop_group(signum):
+                try:
+                    command = subprocess.check_output(['ps', '-ww', '-p', str(pid), '-o', 'command='],
+                                                      text=True, timeout=5).strip()
+                    expected = ' -m env.runtime.evaluation_worker --root {} --run-id {} '.format(self.root, run_id)
+                    if expected not in ' '+command+' ' or os.getpgid(pid) != pid:
+                        raise RuntimeError('Stalled PID is not this evaluation worker group')
+                    os.killpg(pid, signum)
+                except (subprocess.CalledProcessError, ProcessLookupError):
+                    if _locked(path / 'execution.lock'):
+                        raise RuntimeError('Stalled worker disappeared but execution lock remains held')
+
+            stop_group(signal.SIGTERM)
+            deadline = time.monotonic()+timeout
+            while _locked(path / 'execution.lock') and time.monotonic() < deadline:
+                time.sleep(0.1)
+            if _locked(path / 'execution.lock'):
+                stop_group(signal.SIGKILL)
+                deadline = time.monotonic()+2
+                while _locked(path / 'execution.lock') and time.monotonic() < deadline:
+                    time.sleep(0.1)
+        if thread and thread.is_alive():
+            thread.join(timeout=2)
+        if _locked(path / 'execution.lock'):
+            raise RuntimeError('Stalled evaluation still holds its execution lock')
+        record = read_json(path / 'run.json')
+        if record.get('status') != 'completed':
+            record.update(status='failed', error='Watchdog interrupted an inactive worker; checkpoints retained',
+                          updated_at=now(), finished_at=now())
+            write_json(path / 'run.json', record)
+        return True
 
     def stop_runs(self, run_ids, timeout=10):
         """Cancel evaluation runs owned by a deleted experiment."""
@@ -2204,18 +2431,12 @@ class EvaluationManager:
                 "experiments": experiment_catalog(self.root, runs)}
 
     def _path(self, run_id):
-        if not isinstance(run_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", run_id):
-            raise ValueError("评估运行编号无效")
-        path = self.root / "runs" / run_id
-        if path.resolve().parent != (self.root / "runs").resolve():
-            raise ValueError("评估运行路径无效")
-        if not (path / "run.json").is_file():
-            raise KeyError("评估运行不存在")
-        return path
+        return run_directory(self.root, run_id)
 
     def runs(self):
         rows = []
-        for path in (self.root / "runs").glob("*/run.json"):
+        for directory in run_directories(self.root):
+            path = directory / "run.json"
             try:
                 row = read_json(path)
                 rows.append(row)
@@ -2270,8 +2491,15 @@ class EvaluationManager:
                     'memory_leakage_check': read_check(path, record)}
                    if enabled(trading_environment) or record.get('memory_leakage_check') else
                    {'trading_environment_id': trading_environment})
-        direction_evaluation = ({'direction_evaluation': deepcopy(record['direction_evaluation'])}
-                                if trading_environment == ENV_V7 and record.get('direction_evaluation') else {})
+        reviews = {}
+        if trading_environment in DIRECTION_ENV_IDS and record.get('direction_evaluation'):
+            reviews['direction_evaluation'] = deepcopy(record['direction_evaluation'])
+        if trading_environment in SEARCH_RUBRIC_ENV_IDS and record.get('search_evaluation'):
+            reviews['search_evaluation'] = deepcopy(record['search_evaluation'])
+        if trading_environment == ENV_V9 and record.get('data_evaluation'):
+            # Attach the host comment on read. The raw conversation is hashed by both graders.
+            reviews['data_evaluation'] = deepcopy(record['data_evaluation'])
+            reviews['comment'] = record['data_evaluation']['comment']
         model_input = None
         attempt = record.get("attempt")
         if isinstance(attempt, str) and re.fullmatch(r"attempt-[a-f0-9]{10}", attempt):
@@ -2285,7 +2513,7 @@ class EvaluationManager:
                     "reasoning_summary_status": "none_available", "conversation": [], "search_calls": [],
                     "indicator_calls": [], "indicator_call_count": 0, "technical_count": 0,
                     "model_input": model_input, "input_sha256": record.get("input_sha256"),
-                    "final_answer": final_answer, **direction_evaluation, **leakage}
+                    "final_answer": final_answer, **reviews, **leakage}
         trace_path = _contained_file(case_root, path / record["trace_file"])
         if trace_path.name != "conversation.json" or trace_path.parent.name != "model":
             raise ValueError("评估轨迹文件路径无效")
@@ -2296,11 +2524,12 @@ class EvaluationManager:
                   "reasoning_summary_status", "visible_reasoning_summary_count", "search_calls", "search_call_count",
                   "news_count", "indicator_calls", "indicator_call_count", "technical_count",
                   "macro_indicator_calls", "macro_indicator_call_count", "macro_indicator_count",
+                  "contract_indicator_calls", "contract_indicator_call_count", "contract_indicator_query_count", "contract_indicator_count",
                   "conversation_available", "validation_errors", "public_analysis", "retrieval_time_policy",
                   "cutoff_utc", "forecast_start_utc", "timezone", "buffer_hours", "buffer_minutes") if key in trace}
         public.update(run_id=run_id, case_id=case_id, trace_file=record["trace_file"],
                       model_input=model_input, input_sha256=record.get("input_sha256"),
-                      final_answer=final_answer, reasoning_capture=REASONING_CAPTURE, **direction_evaluation, **leakage)
+                      final_answer=final_answer, reasoning_capture=REASONING_CAPTURE, **reviews, **leakage)
         return _safe_trace(public)
 
     def start(self, strategy_id=STRATEGY_ID, environment_id=ENVIRONMENT_ID, dataset_id=None, workers=4,
@@ -2312,6 +2541,8 @@ class EvaluationManager:
         if experiment_id is not None and (not isinstance(experiment_id, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", experiment_id)):
             raise ValueError("实验名称无效")
         config = strategy_config(strategy_id)
+        if config["model"] == flash1017.MODEL and (evaluator_id != ENV_V9 or mode != "backtest" or environment_id != "env01"):
+            raise ValueError("Flash 1017 直连只接入 Env v9 的 env01 回测")
         protocol = {"env00": ENV00_PROTOCOL, "env02": ENV02_PROTOCOL,
                     "env03": ENV03_PROTOCOL, "env04": ENV04_PROTOCOL}.get(environment_id, EVALUATION_PROTOCOL)
         if environment_id not in ("env01", "env00", "env02", "env03", "env04"):
@@ -2381,10 +2612,18 @@ class EvaluationManager:
                         continue
                     return self.resume(row["run_id"], workers=workers)
             run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:8]
-            path = self.root / "runs" / run_id
-            path.mkdir(parents=True, mode=0o700)
-            news = (_compact_news_snapshot(self.news_store.all())
-                    if environment_id in NEWS_SEARCH_ENVIRONMENTS else [])
+            path = new_run_directory(self.root, run_id, experiment_id, config["name"])
+            pinned = None
+            if experiment_id and environment_id in NEWS_SEARCH_ENVIRONMENTS:
+                pin_config = self._experiment_root(experiment_id) / "config.json"
+                if pin_config.is_file():
+                    pinned = read_json(pin_config).get("local_news_snapshot")
+            if pinned:
+                from mcp.loca_lembedding_search.index import snapshot_path
+                news = _load_news_snapshot(snapshot_path(pinned) / "news.json", pinned)
+            else:
+                news = (_compact_news_snapshot(self.news_store.all())
+                        if environment_id in NEWS_SEARCH_ENVIRONMENTS else [])
             news_snapshot_sha256 = digest(news)
             gate = (LocalTimeGate(news, copy_articles=False,
                                   snapshot_sha256=news_snapshot_sha256)
@@ -2410,7 +2649,7 @@ class EvaluationManager:
                       "dataset_snapshot_sha256": digest(payload), "news_snapshot_sha256": news_snapshot_sha256,
                       "search_snapshot_sha256": news_snapshot_sha256,
                       "technical_snapshot_sha256": digest(indicators),
-                      "model": config["model"], "runner": config["runner"], "provider": config.get("provider"), "family_name": config.get("family"), "reasoning_effort": "medium",
+                      "model": config["model"], "runner": config["runner"], "provider": config.get("provider"), "family_name": config.get("family"), "reasoning_effort": config.get("reasoning_effort", "medium"),
                       "protocol": protocol, "tool_mode": tool_mode({"environment_id": environment_id}), "reasoning_capture": REASONING_CAPTURE,
                       "trading_environment_id": evaluator_id, "environment_injection": environment_injection(evaluator_id),
                       "agent_workflow_version": workflow_version(evaluator_id),
@@ -2423,20 +2662,27 @@ class EvaluationManager:
                       "completed": 0, "succeeded": 0, "failed": 0, "news_used_cases": 0,
                       "predicted": 0, "pending": 0,
                       "started_at": now(), "finished_at": None, "workers": workers,
-                      "network_search": False, "metrics": aggregate_metrics([], questions, protocol=protocol)}
+                      "network_search": False, "metrics": aggregate_metrics([], questions, protocol=protocol, environment_id=evaluator_id)}
+            if evaluator_id in SEARCH_RUBRIC_ENV_IDS:
+                record.update(search_rubric_module(evaluator_id).install(path, questions))
             if skill:
                 record.update(skill_id=skill["id"], skill_sha256=skill["sha256"])
             if experiment_id:
                 record.update(experiment_id=experiment_id, experiment_name=experiment_id)
                 experiment = self._experiment_material(record)
                 if experiment:
-                    config_path = RESULTS_ROOT / 'experiments' / experiment_id / 'config.json'
+                    config_path = self._experiment_root(experiment_id) / 'config.json'
                     experiment_config = read_json(config_path)
                     overrides = generation_overrides(experiment_config)
                     if overrides:
                         record['generation_overrides'] = overrides
                     if experiment_config.get('retry_scope_by_progress') is True:
                         record['retry_scope_by_progress'] = True
+                    if experiment_config.get('news_review_policy') is not None:
+                        from mcp.publication_time_gate import POLICY
+                        if experiment_config['news_review_policy'] != POLICY:
+                            raise ValueError('invalid_news_review_policy')
+                        record['news_review_policy'] = POLICY
                     if experiment_config.get('dispatch_group'):
                         record.update(dispatch_group=experiment_config['dispatch_group'],
                                       dispatch_limit=experiment_config['dispatch_limit'])
@@ -2445,15 +2691,25 @@ class EvaluationManager:
                         record.update(experiment_material_sha256=digest(experiment),
                                       strategy_enabled=experiment['strategy_enabled'])
                 if experiment and 'macro-factors-search' in experiment.get('mcp', []):
-                    if record['model'] not in AIHUB_MODELS:
+                    if record['model'] not in CHAT_MODELS:
                         raise ValueError('Macro Factors Search 实验目前需要 AIHub 模型')
                     from env.runtime.experiment_indicators import install as install_macro
                     record.update(install_macro(path, experiment))
                 if experiment and 'macro-news-search' in experiment.get('mcp', []):
-                    if record['model'] not in AIHUB_MODELS:
+                    if record['model'] not in CHAT_MODELS:
                         raise ValueError('Macro News experiments require AIHub models')
                     from env.runtime.experiment_macro_news import install as install_macro_news
                     record.update(install_macro_news(path, experiment))
+                if experiment and 'indicator-search' in experiment.get('mcp', []):
+                    if record['model'] not in CHAT_MODELS:
+                        raise ValueError('Independent Indicator Search experiments require AIHub models')
+                    from env.runtime.experiment_contract_indicators import install as install_contract
+                    record.update(install_contract(path, experiment))
+                if experiment and any(name in experiment.get('mcp', []) for name in ('tushare_search_mcp', 'findesk_search_mcp')):
+                    if record['model'] not in CHAT_MODELS:
+                        raise ValueError('Market Data Search experiments require AIHub models')
+                    from env.runtime.experiment_market_data import install as install_market
+                    record.update(install_market(path, experiment))
             if environment_id == "env02":
                 for key in ("retrieval_time_policy", "retrieval_timezone", "retrieval_buffer_minutes", "retrieval_boundaries"):
                     record.pop(key, None)
@@ -2618,7 +2874,9 @@ class EvaluationManager:
                 run.update(status="running", owner_pid=os.getpid(), workers=workers, resumed_at=now(),
                            updated_at=now(), finished_at=None)
                 write_json(path / "run.json", run)
-                if self.predictor is not None:
+                if run.get("model") == flash1017.MODEL:
+                    predictor = Flash1017Predictor(**generation_overrides(run))
+                elif self.predictor is not None:
                     predictor = self.predictor
                 else:
                     config = strategy_config(run.get("strategy_id", STRATEGY_ID))
@@ -2685,7 +2943,7 @@ class EvaluationManager:
         run = read_json(path / 'run.json')
         paths = [path]
         if run.get('mode') == 'live' and run.get('experiment_id'):
-            for candidate in (self.root / 'runs').iterdir():
+            for candidate in run_directories(self.root):
                 if candidate == path or not (candidate / 'run.json').is_file():
                     continue
                 other = read_json(candidate / 'run.json')
@@ -2739,12 +2997,19 @@ class EvaluationManager:
         write_json(case_root / 'result.json', record)
         return record
 
-    @staticmethod
-    def _experiment_material(run):
+    def _experiment_root(self, experiment_id):
+        if uses_experiment_folders(self.root):
+            return experiment_directory(experiment_id)
+        return self.root.parent / 'experiments' / experiment_id
+
+    def _experiment_material(self, run):
         experiment_id = run.get("experiment_id") if isinstance(run, dict) else None
         if not isinstance(experiment_id, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", experiment_id):
             return None
-        root = RESULTS_ROOT / 'experiments' / experiment_id
+        try:
+            root = self._experiment_root(experiment_id)
+        except KeyError:
+            return None
         config_path = root / "config.json"
         strategy_path = root / "strategy.md"
         try:
@@ -2765,6 +3030,10 @@ class EvaluationManager:
                 "aggregator_model": config.get("aggregator_model", "gpt-6.1-sol")}
         if 'strategy_enabled' in config:
             material['strategy_enabled'] = config['strategy_enabled']
+        if config.get("local_news_snapshot"):
+            material["local_news_snapshot"] = config["local_news_snapshot"]
+        if config.get('news_review_policy') is not None:
+            material['news_review_policy'] = config['news_review_policy']
         if strategy is not None:
             material['strategy_document'] = strategy
         return material
@@ -2780,6 +3049,40 @@ class EvaluationManager:
         # Canonical per-case copies complement immutable attempt artifacts.
         write_json(case_root / 'memory-leakage.json', report['result'])
         write_json(case_root / 'memory-leakage-audit.json', record['memory_leakage_check'])
+
+    def _evaluate_search_rubric(self, path, case_root, attempt, record, question, trace):
+        """Evaluator-only post-attempt grading; never alters trading/account state."""
+        environment = record.get('trading_environment_id')
+        if environment not in SEARCH_RUBRIC_ENV_IDS or record.get('search_evaluation'):
+            return
+        try:
+            run = read_json(path / 'run.json')
+            bundle = search_rubric_module(environment).verify(run, question)
+            grade = EvaluationAgent(environment).evaluate_search(question, trace, attempt / 'search-evaluation', bundle,
+                         record=record, caller=self.search_rubric_caller)
+        except Exception as error:
+            grade = dict(status='failed', score=None, max_score=100, reason=type(error).__name__, message=str(error)[:300])
+        record['search_evaluation'] = grade
+        write_json(case_root / 'search-evaluation.json', grade)
+
+    def _evaluate_data_gaps(self, case_root, attempt, record, question, trace):
+        if record.get('trading_environment_id') != ENV_V9 or record.get('data_evaluation'):
+            return
+        try:
+            from env.env_v9.agents.data_eval import DataEvalAgent
+            # Reopen the dispatched input, independent of any predictor mutations
+            # or later edits to the experiment. Keep truth and other grades out.
+            material = read_json(attempt / 'input.json') if record.get('input_sha256') else {}
+            if record.get('input_sha256') and digest(material) != record['input_sha256']:
+                raise ValueError('data_eval_input_changed')
+            binding = {key: record.get(key) for key in ('input_sha256', 'prediction_lock_sha256')}
+            grade = DataEvalAgent(self.data_eval_caller).evaluate(
+                question, material, trace, attempt / 'data-evaluation', record=binding)
+            write_json(case_root / 'data-evaluation.json', grade)
+        except Exception as error:
+            grade = dict(status='failed', gap_count=None, gaps=[], reason=type(error).__name__,
+                         message=str(error)[:300], comment='数据缺口评估失败，未计入平均值。')
+        record['data_evaluation'] = grade
 
     def _case(self, path, case, actual, gate, predictor, cancel_event=None):
         if cancel_event is not None and cancel_event.is_set():
@@ -2806,6 +3109,8 @@ class EvaluationManager:
             record.update(live_submission_metadata(case), frozen_forecast_deadline=case.get("frozen_forecast_deadline"))
         record.update(status="running", environment_id=environment, trading_environment_id=trading_environment,
                       environment_injection=environment_injection(trading_environment), started_at=now(), attempt=attempt.name)
+        if run.get('runtime_execution_revision'):
+            record['runtime_execution_revision']=run['runtime_execution_revision']
         if trading_environment in V3_ENV_IDS:
             record.update(output_protocol=environment_spec(trading_environment)['output_protocol'],
                           trading_v3_host_data_sha256=run.get('trading_v3_host_data_sha256'))
@@ -2894,9 +3199,34 @@ class EvaluationManager:
                         scope='local_macro_news_full_articles' if 'articles' in bundle else 'frozen_legacy_observations',
                         input='English keywords and publication date/time interval',
                         safety='Frozen library, strict availability boundary, independent full-content time and answer-leakage gate')
+                if run.get('contract_indicator_manifest'):
+                    from env.runtime.experiment_contract_indicators import CONTEXT_KEYS as CONTRACT_KEYS, verify as verify_contract
+                    context.update({key:run[key] for key in CONTRACT_KEYS})
+                    verify_contract(context)
+                    material['contract_indicator_search'] = dict(tools=['list_indicator_contracts','indicator_search'],
+                        required=True, cutoff_utc=LocalTimeGate.retrieval_boundary(public_case)['cutoff_utc'],
+                        scope='frozen_exact_month_contracts', point_in_time_certified=False,
+                        instructions='Discover exact contracts, then query completed historical bars. Separate from built-in search_indicators.')
                 selected_mcp = experiment_material.get("mcp", [])
+                if run.get('market_data_manifest'):
+                    from env.runtime.experiment_market_data import CONTEXT_KEYS, verify as verify_market
+                    context.update({key:run[key] for key in CONTEXT_KEYS})
+                    bundle = verify_market(context)
+                    material['market_data_search'] = dict(providers=list(bundle['providers']), required=True,
+                        cutoff_utc=LocalTimeGate.retrieval_boundary(public_case)['cutoff_utc'],
+                        instructions='Discover datasets and fields, then query each selected source. Unknown availability stays unknown. Supplier histories are not certified PIT.')
                 combined_service = next((service for service in (QUESTION_SERVICE, "neodata-local-search-v3", "neodata-local-search-v2", "neodata-local-search") if service in selected_mcp), None)
-                if environment in NEWS_SEARCH_ENVIRONMENTS and combined_service:
+                if environment in NEWS_SEARCH_ENVIRONMENTS and experiment_material.get("local_news_snapshot"):
+                    if experiment_material["local_news_snapshot"] != gate.snapshot_sha256:
+                        raise ValueError("pinned_news_snapshot_mismatch")
+                    service = EMBEDDING_SERVICE if EMBEDDING_SERVICE in selected_mcp else "local-search"
+                    context["news_service"] = record["news_service"] = service
+                    material.update(news_policy="frozen_local_with_semantic_review", network_search=False)
+                    material["search_tool"]["service"] = service
+                    if service == EMBEDDING_SERVICE:
+                        material["search_tool"]["arguments"] = {"query": "English semantic query", "limit": "1..8"}
+                        material["search_tool"]["content"] = "BGE-M3 ranked paragraphs, cite chunk_id and published_at"
+                elif environment in NEWS_SEARCH_ENVIRONMENTS and combined_service:
                     context["news_service"] = combined_service
                     material.update(news_policy="local_and_neodata_gated_utc8" if combined_service.endswith("-v2") else "local_and_neodata_gated", network_search=True)
                     record["news_service"] = combined_service
@@ -2982,6 +3312,13 @@ class EvaluationManager:
                 context["case"] = {key: injected[key] for key in PUBLIC_CASE_FIELDS if key in injected}
                 record.update(question=injected["question"], question_template=injected["question_template"],
                               question_generation=injected['question_generation'])
+            if run.get('news_review_policy')=='publication-cutoff-v1':
+                context['case']['news_review_policy']=run['news_review_policy']
+                material['news_review_policy']=run['news_review_policy']
+                material['news_policy']='publication_cutoff_only_original_text'
+                if material.get('macro_news_search'):
+                    material['macro_news_search']['safety']='Original published_at <= frozen cutoff, original body integrity; no event-clock conversion or model review.'
+                record['news_review_policy']=run['news_review_policy']
             write_json(attempt / "input.json", material)
             record.update(input_sha256=digest(material), news_count=0, search_calls=0,
                           technical_count=0, indicator_calls=0,
@@ -3053,6 +3390,8 @@ class EvaluationManager:
                           public_analysis=trace.get("public_analysis"),
                           trace_file=str(trace_path.relative_to(path)))
         self._check_memory_leakage(case_root, attempt, record, material, trace)
+        self._evaluate_search_rubric(path, case_root, attempt, record, case, trace)
+        self._evaluate_data_gaps(case_root, attempt, record, case, trace)
         record["finished_at"] = now()
         write_json(attempt / "evaluation.json", record)
         write_json(case_root / "result.json", record)

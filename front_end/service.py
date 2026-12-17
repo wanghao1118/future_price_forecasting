@@ -5,7 +5,7 @@ Only one supervisor may run for this workspace. Logs never include environment
 variables, and the server inherits the caller's existing private configuration.
 """
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
 
 import fcntl
 import os
@@ -20,7 +20,7 @@ from front_end.private_config import load_private_aihub_config
 
 
 ROOT = Path(__file__).resolve().parent.parent
-STATE = RESULTS_ROOT / "service"
+STATE = OPS_RUNTIME_ROOT / "service"
 
 
 def main():

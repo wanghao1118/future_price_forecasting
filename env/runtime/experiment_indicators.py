@@ -1,4 +1,6 @@
 """Frozen indicator-search MCP adapter for AIHub prediction experiments."""
+
+from env.runtime.results_layout import resolve_saved_path
 import copy
 import hashlib
 import json
@@ -49,7 +51,7 @@ def install(run_path, material, provider=None):
 
 
 def verify_bundle(context):
-    manifest_path = Path(context['macro_indicator_manifest'])
+    manifest_path = resolve_saved_path(context['macro_indicator_manifest'])
     manifest = json.loads(manifest_path.read_text())
     if manifest.get('version') not in SUPPORTED_VERSIONS or digest(manifest) != context['macro_indicator_manifest_sha256']:
         raise ValueError('macro_indicator_manifest_mismatch')
@@ -110,6 +112,39 @@ class BoundMacroFactorsSearch:
         return result
 
 
+def publication_candidates(root, manifest, response):
+    """Rebuild the released projection from frozen sources, never collection clocks."""
+    from mcp.macro_factors_search.factors.registry import HANDLERS, resolve
+    from mcp.macro_factors_search.publication import (PublicationTimes, PUBLIC_FIELDS,
+        financial_publication, petroleum_publication, factor_observation)
+    from mcp.macro_factors_search.agents.time_gate import petroleum_temporal_reason
+    spec=resolve(response['factor']['id']);publications=PublicationTimes();expected={}
+    if spec['domain']=='petroleum':
+        if 'petroleum.json' not in manifest['files']:raise ValueError('frozen_petroleum_bundle_required')
+        bundle=json.loads((root/'petroleum.json').read_text())
+        for original in HANDLERS[spec['id']](bundle,response['request']['start_date'],response['request']['end_date']):
+            row=factor_observation(petroleum_publication(publications,spec,original))
+            if not petroleum_temporal_reason(row,response['request']):expected[digest(row)]=row
+        return expected
+    identifier=spec.get('source_indicator',spec['id']);relative='cache/'+identifier+'.json'
+    if relative not in manifest['files']:raise ValueError('frozen_macro_source_required')
+    entry=json.loads((root/relative).read_text());snapshot=dict(entry=entry,snapshot_id=digest(entry))
+    if (entry.get('kind')!='real_macro_indicator_response' or entry['normalized']['indicator']!=SPECS[identifier]
+            or digest(entry['raw_response'])!=entry['raw_sha256'] or digest(entry['normalized'])!=entry['normalized_sha256']
+            or response['snapshot']['snapshot_id']!=snapshot['snapshot_id']):
+        raise ValueError('macro_source_hash_binding_mismatch')
+    payload=entry['normalized'];calendar=identifier=='economic_calendar'
+    for stream in HANDLERS[identifier](payload):
+        for original in stream['bars']:
+            row=factor_observation(financial_publication(publications,spec,dict(original),snapshot,payload,identifier,stream['id'],calendar))
+            if temporal_reason(row,snapshot,response['request'],calendar):continue
+            row_id=digest(dict(snapshot=snapshot['snapshot_id'],series=stream['id'],observation=row))
+            if calendar:
+                row={k:row[k] for k in ('id','kind','name','scheduled_at','beijing_time','eastern_time','source_url','time_verified',*PUBLIC_FIELDS) if k in row}
+            expected[row_id]=row
+    return expected
+
+
 def receipts(work, context):
     if not context.get('macro_indicator_manifest'):
         return []
@@ -124,10 +159,18 @@ def receipts(work, context):
                 or request['case_id'] != case['case_id'] or request['cutoff_utc'] != cutoff
                 or request['bundle_sha256'] != context['macro_indicator_manifest_sha256']):
             raise ValueError('macro_receipt_binding_mismatch')
+        publication_only=response.get('time_gate',{}).get('version')=='factor-publication-inclusive-time-gate-v3'
+        projected=publication_candidates(root,manifest,response) if publication_only and response.get('rows') else {}
         for candidate in response.get('rows', []):
             evidence = candidate['evidence']
             identifier = candidate['indicator_id']
-            if 'snapshot_id' in evidence:
+            if publication_only:
+                actual=candidate['observation']
+                if projected.get(candidate['row_id'])!=actual:
+                    raise ValueError('macro_publication_source_replay_failed')
+                if evidence.get('source_version_sha256')!=(response.get('snapshot',{}).get('snapshot_id') or actual.get('source_version_sha256')):
+                    raise ValueError('macro_publication_source_hash_mismatch')
+            elif 'snapshot_id' in evidence:
                 relative = 'snapshots/' + identifier + '/' + evidence['snapshot_id'] + '.json'
                 if relative not in manifest['files'] or timestamp(evidence['captured_at']) >= timestamp(cutoff):
                     raise ValueError('macro_temporal_evidence_mismatch')

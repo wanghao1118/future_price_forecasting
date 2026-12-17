@@ -1,6 +1,6 @@
 """Combined Search v2: approved news with source-aware, audited UTC+8 content."""
 
-from front_end.paths import LOCAL_NEWS_ROOT, RESULTS_ROOT
+from front_end.paths import LOCAL_NEWS_ROOT, OPS_RUNTIME_ROOT
 
 from front_end.paths import APP_ROOT, PROJECT_ROOT
 
@@ -14,6 +14,7 @@ from .runtime import _write_json, serve
 from front_end.news_keywords import EnglishKeywordsRequired, KEYWORDS_ERROR, require_english_keywords
 from .agents.source_time import normalize_articles, verify_normalization
 from .review import SearchReviewFailed, failure_details
+from mcp.publication_time_gate import POLICY as PUBLICATION_POLICY, PROTOCOL as PUBLICATION_PROTOCOL
 
 SERVICE_ID = "neodata-local-search-v2"
 PROTOCOL = "joint-news-source-time-utc8-v2"
@@ -28,6 +29,9 @@ INSTRUCTION = ("Before news reaches you, a separate source-time Agent resolves t
 
 def recall_and_filter(question, cutoff, keywords, limit, family, articles, work, case=None):
     response, raw, base_gate = v1.recall_and_filter(question, cutoff, keywords, limit, family, articles, work, case=case)
+    if (case or {}).get('news_review_policy')==PUBLICATION_POLICY:
+        response['content_timezone']='original_source_text'
+        return response,raw,base_gate
     gate = {key: deepcopy(value) for key, value in base_gate.items() if key not in ("reviews", "checks")}
     gate.update(protocol=PROTOCOL, base_gate=base_gate, source_time_check="source-time Agent + host ZoneInfo UTC+8 conversion")
     try:
@@ -49,6 +53,8 @@ def recall_and_filter(question, cutoff, keywords, limit, family, articles, work,
 
 def verify_release(case, raw, gate, response):
     """Replay extraction plans and UTC+8 arithmetic offline against original evidence."""
+    if gate.get('protocol')==PUBLICATION_PROTOCOL:
+        return v1.verify_release(case,raw,gate,response)
     if not gate.get("executed"):
         if response.get("articles"):
             raise ValueError("ungated_combined_v2_news")
@@ -81,6 +87,8 @@ class JointNewsSearchV2(v1.JointNewsSearch):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.case.get('news_review_policy')==PUBLICATION_POLICY:
+            return
         self.protocol = PROTOCOL
         self.tool["description"] += " " + INSTRUCTION
 
@@ -96,7 +104,7 @@ def run_search(question, cutoff, keywords, limit=5, family="all", store=None, au
     cutoff = _parse_cutoff(cutoff)
     if type(limit) is not int or not 1 <= limit <= 8:
         raise ValueError("limit 必须是 1–8 的整数")
-    work = Path(audit_dir or RESULTS_ROOT / 'trading-return' / SERVICE_ID / uuid.uuid4().hex)
+    work = Path(audit_dir or OPS_RUNTIME_ROOT / 'trading-return' / SERVICE_ID / uuid.uuid4().hex)
     try:
         articles = store.all() if store is not None else []
     except Exception:

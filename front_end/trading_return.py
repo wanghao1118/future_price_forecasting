@@ -9,7 +9,8 @@ time-gate pass before any article is returned to the UI.
 
 from __future__ import annotations
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
+from env.runtime import flash1017
 
 from datetime import datetime, timedelta, timezone
 import json
@@ -70,8 +71,11 @@ def _model_rows():
 
 
 def _mcp_rows():
+    from front_end.market_mcp_catalog import service_rows as market_mcp_rows
     from mcp.macro_factors_search.service import service_row
     from mcp.macro_news_search.service import service_row as macro_news_service_row
+    from mcp.indicator_search.service import service_row as indicator_service_row
+    from mcp.loca_lembedding_search.service import service_row as embedding_service_row
     rows = [
         {
             "id": "online-search",
@@ -99,6 +103,7 @@ def _mcp_rows():
             ),
             "input_schema": {"keywords": "string", "question": "string", "cutoff_utc": "date-time", "family": "optional asset tag; all searches the shared archive", "limit": "1-8"},
         },
+        embedding_service_row(),
         {
             "id": "neodata-local-search",
             "name": "2 Source Combined Search",
@@ -137,6 +142,8 @@ def _mcp_rows():
         },
         service_row(),
         macro_news_service_row(),
+        indicator_service_row(),
+        *market_mcp_rows(),
     ]
     for row in rows:
         if "keywords" in row.get("input_schema", {}):
@@ -192,6 +199,8 @@ def _response_text(model, data, protocol):
 
 def _call_aihub_json(model, prompt, max_output_tokens=1200, *, work=None, timeout=90, gateway_timeout=60,
                      request_attempts=None):
+    if flash1017.WORKER or model == flash1017.MODEL:
+        return flash1017.call_json(prompt, work=work, max_output_tokens=max_output_tokens)
     predictor = AIHubPricePredictor(model, timeout=timeout, gateway_timeout=gateway_timeout,
                                     max_output_tokens=max_output_tokens, max_rounds=1,
                                     reasoning_effort="low")
@@ -279,7 +288,7 @@ def _time_gate_prompt(question, cutoff, articles):
 
 def _apply_aihub_time_gate(question, cutoff, articles, *, audit_dir=None):
     from mcp.online_search.agents.time_gate import _apply_aihub_time_gate as implementation
-    return implementation(question, cutoff, articles, audit_dir=audit_dir or RESULTS_ROOT / 'trading-return' / "reviews" / uuid.uuid4().hex)
+    return implementation(question, cutoff, articles, audit_dir=audit_dir or OPS_RUNTIME_ROOT / 'trading-return' / "reviews" / uuid.uuid4().hex)
 
 
 def _public_articles(rows):
@@ -300,7 +309,8 @@ def _codex_search(question, cutoff, keywords, limit):
 
 def run_mcp_test(server, question, cutoff, keywords=None, limit=5, family="all", store=None):
     from mcp.registry import SERVICE_IDS, QUESTION_SERVICE, module as combined_module
-    if server not in {"online-search", "local-search", *SERVICE_IDS}:
+    from mcp.loca_lembedding_search import SERVICE_ID as embedding_id
+    if server not in {"online-search", "local-search", embedding_id, *SERVICE_IDS}:
         raise ValueError("未知的 MCP 服务")
     question = _clean_text(question, "题目", MAX_QUESTION_LENGTH)
     if server != QUESTION_SERVICE:
@@ -315,6 +325,9 @@ def run_mcp_test(server, question, cutoff, keywords=None, limit=5, family="all",
         raise ValueError("筛选标签必须是 1–64 字符的文本；all 表示全库")
     if server in SERVICE_IDS:
         return combined_module(server).run_search(question, cutoff, keywords, limit, family, store)
+    if server == embedding_id:
+        from mcp.loca_lembedding_search.workbench import run_search as embedding_search
+        return embedding_search(question, cutoff_dt, keywords, limit, family)
     if server == "local-search":
         if store is None:
             raise ValueError("本地新闻库不可用")

@@ -5,7 +5,7 @@ Farmbucks quote endpoint supplies exact NYMEX month-contract open interest but
 does not disclose its statistical date; its last-trade time is not an OI date.
 """
 
-from front_end.paths import MACRO_FACTORS_ROOT
+from front_end.paths import MACRO_SOURCES_ROOT
 
 import copy
 import json
@@ -159,7 +159,7 @@ def parse_farmbucks_quote(raw, code, source):
 
 class SupplementalData:
     def __init__(self, cache_dir=None, ttl_seconds=600, timeout=6):
-        self.cache_dir = Path(cache_dir) if cache_dir is not None else MACRO_FACTORS_ROOT / 'market' / "supplemental"
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else MACRO_SOURCES_ROOT / 'market' / "supplemental"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.ttl_seconds = max(0, ttl_seconds)
         self.timeout = timeout

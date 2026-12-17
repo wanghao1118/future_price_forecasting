@@ -55,7 +55,7 @@
     if (!rows.length) return '<div class="trading-return-empty">暂无 MCP 服务目录。</div>';
     return rows.map(row => `<article class="trading-return-card mcp-card" data-mcp-card="${esc(row.id)}" tabindex="0" role="button" aria-label="打开 ${esc(row.name)} MCP 服务">
       <div class="trading-return-card-main"><div class="trading-return-card-kicker">MCP SERVICE</div><h3>${esc(row.name)}</h3><p>${esc(row.description)}</p></div>
-      <div class="trading-return-card-actions"><span class="trading-return-inline-label">查看说明与测试</span><span class="trading-return-open">›</span></div>
+      <div class="trading-return-card-actions"><span class="trading-return-inline-label">${row.transport === 'stdio' ? '查看说明与接入' : '查看说明与测试'}</span><span class="trading-return-open">›</span></div>
     </article>`).join('');
   }
   function render() {
@@ -89,7 +89,7 @@
   function rowsLabel(count) { return `${count} ${count === 1 ? 'item' : 'items'}`; }
   function renderEvaluatorPage(target) {
     const environments = catalog.environments || (catalog.evaluator ? [catalog.evaluator] : []);
-    target.innerHTML = `<div class="trading-return-page"><section class="trading-return-section" aria-labelledby="evaluator-server-heading"><div class="trading-return-section-heading"><div><h3 id="evaluator-server-heading">Env Server</h3><p>题目生成与评估 Agent 管理出题和结算；交易环境另含记忆泄漏检查 Agent；Env v7 额外评估次日涨跌方向准确率。</p></div><span class="trading-return-gate-label">出题 · 结算 · 分析检查</span></div><div class="trading-return-card-list">${environments.map(environment => `<article class="trading-return-card evaluator-card" data-evaluator-card="${esc(environment.id)}" tabindex="0" role="button" aria-label="打开 ${esc(environment.name)} 环境"><div class="trading-return-card-main"><div class="trading-return-card-kicker">ENVIRONMENT</div><h3>${esc(environment.name)}</h3><p>${esc(environment.description || '')}</p><div class="env-agent-labels">${(environment.agents || []).map(agent => `<span>${esc(agent.name)}</span>`).join('')}</div><div class="experiment-card-meta"><span>${esc(environment.kind === 'trading' ? '先结算上一题，再生成下一题' : '独立出题，预测锁定后评分')}</span><span>${esc(environment.metric_description || '')}</span></div></div><div class="trading-return-card-actions"><span class="trading-return-inline-label">查看详情与题目示例</span><span class="trading-return-open">›</span></div></article>`).join('')}</div></section></div>`;
+    target.innerHTML = `<div class="trading-return-page"><section class="trading-return-section" aria-labelledby="evaluator-server-heading"><div class="trading-return-section-heading"><div><h3 id="evaluator-server-heading">Env Server</h3><p>题目生成与评估 Agent 管理出题和结算；交易环境另含记忆泄漏检查 Agent；Env v7 评估次日涨跌方向准确率，Env v8 增加逐题搜索 Rubric 评分。Env v9 在传入策略时还会逐题评估数据缺口。</p></div><span class="trading-return-gate-label">出题 · 结算 · 分析检查</span></div><div class="trading-return-card-list">${environments.map(environment => `<article class="trading-return-card evaluator-card" data-evaluator-card="${esc(environment.id)}" tabindex="0" role="button" aria-label="打开 ${esc(environment.name)} 环境"><div class="trading-return-card-main"><div class="trading-return-card-kicker">ENVIRONMENT</div><h3>${esc(environment.name)}</h3><p>${esc(environment.description || '')}</p><div class="env-agent-labels">${(environment.agents || []).map(agent => `<span>${esc(agent.name)}</span>`).join('')}</div><div class="experiment-card-meta"><span>${esc(environment.kind === 'trading' ? '先结算上一题，再生成下一题' : '独立出题，预测锁定后评分')}</span><span>${esc(environment.metric_description || '')}</span></div></div><div class="trading-return-card-actions"><span class="trading-return-inline-label">查看详情与题目示例</span><span class="trading-return-open">›</span></div></article>`).join('')}</div></section></div>`;
     target.querySelectorAll('[data-evaluator-card]').forEach(card => {
       const environment = environments.find(row => row.id === card.dataset.evaluatorCard);
       const open = () => openEvaluatorDialog(environment);
@@ -234,6 +234,21 @@
     });
   }
   function mcpDescription(service) {
+    if (service.id === 'loca_lembedding_search') return `<div class="trading-return-dialog-copy">
+      <div class="trading-return-dialog-kicker">LOCAL NEWS · BGE-M3</div><h3>按语义查找新闻段落</h3>
+      <p>${esc(service.description)}</p><dl class="trading-return-dialog-facts">
+      <div><dt>输入</dt><dd>英文 query 和返回段数。实验由宿主固定题目、新闻快照及截止时间。</dd></div>
+      <div><dt>检索</dt><dd>核验首发及修订时间，在合规段落中按 1,024 维向量的余弦相似度排序。</dd></div>
+      <div><dt>审核</dt><dd>逐段复核时点，再由 gpt-6.1-sol 排除答案泄漏与无关内容。</dd></div>
+      <div><dt>引用</dt><dd>每段保留新闻 ID、段落 ID、发布时间、来源和正文字符范围。</dd></div></dl>
+      <h4>模型调用说明</h4><pre class="trading-return-prompt">${esc(service.prompt)}</pre></div>`;
+
+    if (service.id === 'indicator-search') return `<div class="trading-return-dialog-copy"><div class="trading-return-dialog-kicker">INDICATOR SEARCH</div><h3>Indicator Search</h3><p>${esc(service.description)}</p><dl class="trading-return-dialog-facts"><div><dt>输入</dt><dd>contract_name + start_date + end_date + data_cutoff</dd></div><div><dt>输出</dt><dd>按时间排序的开盘、最高、最低、收盘、成交量及持仓量列表；缺值保留 null。</dd></div><div><dt>时间审核</dt><dd>区间合法性 → 完整 K 线边界检查 → 独立 gpt-6.1-sol Time Gate Agent 逐条审核。</dd></div><div><dt>历史口径</dt><dd>复用现有具体月份合约行情；历史值可在截止后回溯获取，不保证原始发布版本或严格 PIT。周/月 K 线必须整周期位于查询区间内。</dd></div></dl><h4>调用说明</h4><pre class="trading-return-prompt">${esc(service.prompt)}</pre><h4>MCP 客户端接入配置</h4><pre class="trading-return-prompt">${esc(JSON.stringify({mcpServers:{[service.id]:service.client_config}},null,2))}</pre><p>${esc(service.experiment_note || '')}</p></div>`;
+    if (service.transport === 'stdio') {
+      const summary = service.catalog_summary || {};
+      const config = {mcpServers:{[service.id]:service.client_config}};
+      return `<div class="trading-return-dialog-copy"><div class="trading-return-dialog-kicker">MARKET DATA MCP · STDIO</div><h3>${esc(service.name)}</h3><p>${esc(service.description)}</p><dl class="trading-return-dialog-facts"><div><dt>本地数据目录</dt><dd>${Number(summary.datasets || 0)} 个条目 · ${Number(summary.callable_datasets || 0)} 个只读查询入口 · ${Number(summary.field_definitions || 0)} 条字段定义（按数据集计数）</dd></div><div><dt>目录快照</dt><dd>${esc(window.OilTime.format(summary.captured_at, true))}</dd></div><div><dt>使用方式</dt><dd>${esc(service.usage_note)}</dd></div><div><dt>实验接入</dt><dd>${esc(service.experiment_note)}</dd></div></dl><h4>可用工具</h4><dl class="trading-return-dialog-facts">${(service.tools || []).map(tool => `<div><dt>${esc(tool.name)}</dt><dd>${esc(tool.description)}</dd></div>`).join('')}</dl><h4>MCP 客户端接入配置</h4><pre class="trading-return-prompt">${esc(JSON.stringify(config, null, 2))}</pre><h4>模型调用说明</h4><pre class="trading-return-prompt">${esc(service.prompt || '')}</pre></div>`;
+    }
     const combined = ['neodata-local-search', 'neodata-local-search-v2', 'neodata-local-search-v3', 'neodata-local-search-v4'].includes(service.id);
     const normalized = service.id === 'neodata-local-search-v2';
     const questionSearch = service.id === 'neodata-local-search-v4';
@@ -244,21 +259,32 @@
     return `<div class="trading-return-dialog-copy"><div class="trading-return-dialog-kicker">${esc(service.kind || 'MCP SERVICE')}</div><h3>${esc(service.name)}</h3><p>${esc(service.description)}</p><dl class="trading-return-dialog-facts"><div><dt>调用方式</dt><dd>${service.id === 'online-search' ? 'Codex native web search' : combined ? '本地 SQLite 新闻库 + Neodata MCP' : '本地 SQLite 新闻库'}</dd></div><div><dt>${combined ? '答案泄漏核验' : '时间核验'}</dt><dd>${esc(gate.model || 'gpt-6.1-sol')} · ${esc(gate.name || 'time gate agent')}${combined ? '；时间由代码严格检查 &lt; cutoff' : ''}</dd></div>${normalized ? '<div><dt>正文时间</dt><dd>来源时区 Agent → 按夏令时换算 UTC+8 → 传给模型；日期保留区间，未知时区明确标注。</dd></div>' : summarized ? '<div><dt>返回内容</dt><dd>每条新闻独立生成摘要，包含关键事件、数据、单位、统计期和不确定性。</dd></div>' : questionSearch ? '<div><dt>Search Agent</dt><dd>接收问题 → 设计英文关键词 → 联合检索 → Time Gate 过滤 → 基于合规新闻回答并引用来源。</dd></div>' : ''}<div><dt>输入</dt><dd>${questionSearch ? 'question + cutoff_utc' : 'keywords + question + cutoff_utc'}${service.id === 'local-search' ? ' + optional asset filter' : ''}</dd></div></dl><h4>给模型嵌入的 Prompt</h4><pre class="trading-return-prompt">${esc(window.OilTime.text(service.prompt || ''))}</pre></div>`;
   }
   function mcpTestForm(service) {
+    if (service.id === 'indicator-search') return `<form id="trading-return-mcp-form" class="trading-return-test-form"><div class="trading-return-form-grid">
+      <label class="trading-return-field wide"><span>合约名称或代码</span><input id="indicator-search-contract" required maxlength="160" value="SC2701" placeholder="例如 SC2701、CLF27、上海原油2027年1月"></label>
+      <label class="trading-return-field"><span>开始日期</span><input id="indicator-search-start" type="date" required value="2026-11-16"></label>
+      <label class="trading-return-field"><span>结束日期</span><input id="indicator-search-end" type="date" required value="2026-11-20"></label>
+      <label class="trading-return-field"><span>信息获取截止时间（UTC+8）</span><input id="indicator-search-cutoff" type="datetime-local" required value="${nowCutoff()}"></label>
+      <label class="trading-return-field"><span>K 线周期</span><select id="indicator-search-period"><option value="1h">1 小时</option><option value="1d" selected>日线</option><option value="1w">周线</option><option value="1M">月线</option></select></label>
+      <label class="trading-return-field"><span>每页最多审核</span><input id="indicator-search-limit" type="number" min="1" max="240" required value="100"></label>
+      <label class="trading-return-field"><span>起始偏移</span><input id="indicator-search-offset" type="number" min="0" max="100000" required value="0"></label>
+    </div><div class="trading-return-test-actions"><button class="button primary" type="submit" id="trading-return-run-test">检索与审核</button><span class="trading-return-form-hint">日期按来源交易日并包含两端。仅返回截止前已完成且通过时间审核的指标。</span></div><div class="trading-return-output" id="trading-return-output" aria-live="polite"><span>输入合约、时间段和信息获取截止时间。</span></div></form>`;
     if (service.id === 'macro-news-search') return `<form id="trading-return-mcp-form" class="trading-return-test-form"><div class="trading-return-form-grid"><label class="trading-return-field wide"><span>英文关键词</span><input id="macro-news-keywords" required value="crude oil inventories" placeholder="crude oil inventories, Hormuz disruption"></label><label class="trading-return-field"><span>首发时间起点</span><input id="macro-news-start" type="date" required value="2026-11-01"></label><label class="trading-return-field"><span>首发时间终点</span><input id="macro-news-end" type="date" required value="${new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})}"></label></div><p>时间区间包含日期两端。区间终点同时作为信息截止边界；实验还受宿主冻结时间约束。</p><button type="submit" id="trading-return-run-test">检索与审核</button><div id="trading-return-output" class="trading-return-output"></div></form>`;
     if (service.id === 'macro-factors-search') return `<form id="trading-return-mcp-form" class="trading-return-test-form"><div class="trading-return-form-grid">
       <label class="trading-return-field wide"><span>Factor name (English)</span><input id="macro-factors-search-name" required value="US Dollar Index" placeholder="English name or factor ID, e.g. commercial_crude_ex_spr"></label>
+      <label class="trading-return-field wide"><span>WTI 月份合约（可选）</span><input id="macro-factors-search-contract" placeholder="CLZ26 或 CLZ26.NYMEX"></label>
       <label class="trading-return-field"><span>开始日期</span><input id="macro-factors-search-start" type="date" required value="2026-11-16"></label>
       <label class="trading-return-field"><span>结束日期</span><input id="macro-factors-search-end" type="date" required value="2026-11-20"></label>
       <label class="trading-return-field"><span>数据可用截止时间（UTC+8）</span><input id="trading-return-cutoff" type="datetime-local" value=""><small>可选；留空由宿主使用当前时间。实验使用冻结截止时间。</small></label>
       <label class="trading-return-field"><span>每页最多审核</span><select id="trading-return-limit"><option>10</option><option selected>100</option><option>240</option></select></label>
       <label class="trading-return-field"><span>起始偏移</span><input id="macro-factors-search-offset" type="number" min="0" max="100000" value="0"></label>
     </div><div class="trading-return-test-actions"><button class="button primary" type="submit" id="trading-return-run-test">运行测试</button><span class="trading-return-form-hint">独立 agent 审核召回数据的时间可用性，审核失败不释放数据。</span></div><div class="trading-return-output" id="trading-return-output" aria-live="polite"><span>输入指标名称、日期区间和可用截止时间。</span></div></form>`;
-    const isLocal = service.id === 'local-search';
+    const semantic = service.id === 'loca_lembedding_search';
+    const isLocal = service.id === 'local-search' || semantic;
     const questionSearch = service.id === 'neodata-local-search-v4';
     const combined = ['neodata-local-search', 'neodata-local-search-v2', 'neodata-local-search-v3', 'neodata-local-search-v4'].includes(service.id);
     return `<form id="trading-return-mcp-form" class="trading-return-test-form"><div class="trading-return-form-grid">
       <label class="trading-return-field wide"><span>题目</span><textarea id="trading-return-question" rows="4" required placeholder="例如：请分析指定截止时间前的利率政策与市场新闻，并列出证据。"></textarea></label>
-      ${questionSearch ? '<div class="trading-return-field wide"><small>直接填写研究问题。Search Agent 自动设计英文关键词，检索结果经 Time Gate 过滤后用于回答。</small></div>' : '<label class="trading-return-field"><span>搜索关键词（英文）</span><input id="trading-return-keywords" required value="gold interest rates inventories demand" placeholder="crude oil inventories OPEC" maxlength="256"><small>所有新闻 Search MCP 统一使用英文关键词；请先翻译概念或转写专有名称。</small></label>'}
+      ${questionSearch ? '<div class="trading-return-field wide"><small>直接填写研究问题。Search Agent 自动设计英文关键词，检索结果经 Time Gate 过滤后用于回答。</small></div>' : semantic ? '<label class="trading-return-field wide"><span>语义查询（英文）</span><input id="trading-return-keywords" required maxlength="256" value="How are OPEC supply cuts affecting crude oil inventories?"><small>用一句英文描述希望查找的证据。</small></label>' : '<label class="trading-return-field"><span>搜索关键词（英文）</span><input id="trading-return-keywords" required value="gold interest rates inventories demand" placeholder="crude oil inventories OPEC" maxlength="256"><small>所有新闻 Search MCP 统一使用英文关键词；请先翻译概念或转写专有名称。</small></label>'}
       <label class="trading-return-field"><span>截止时间（UTC+8）</span><input id="trading-return-cutoff" type="datetime-local" required value="${nowCutoff()}"><small>只允许返回该时间之前可用的新闻。</small></label>
       ${isLocal ? '<label class="trading-return-field"><span>关联标签（可选）</span><select id="trading-return-family"><option value="all">全部新闻</option><option>WTI</option><option>Brent</option><option>SC</option><option>AU</option></select></label>' : '<input type="hidden" id="trading-return-family" value="all">'}
       <label class="trading-return-field"><span>最多返回</span><select id="trading-return-limit"><option value="3">3 条</option><option value="5" selected>5 条</option><option value="8">8 条</option></select></label>
@@ -266,10 +292,13 @@
   }
   function openMcpDialog(service) {
     if (!service) return;
-    if (service.gateway_url === 'http://localhost:18768/?mcp=macro-factors-search') {
+    if (['http://localhost:18768/?mcp=macro-factors-search', 'http://localhost:18768/?mcp=indicator-search'].includes(service.gateway_url)) {
       window.location.assign(service.gateway_url); return;
     }
-    mountOverlay(`<div class="overlay"><section class="modal trading-return-dialog" role="dialog" aria-modal="true" aria-labelledby="trading-return-dialog-title"><div class="modal-header"><div><div class="trading-return-dialog-kicker">MCP SERVICE</div><h2 id="trading-return-dialog-title">${esc(service.name)}</h2></div><button class="icon-button" data-close aria-label="关闭 MCP 详情">${icon('close')}</button></div><div class="trading-return-tabs" role="tablist"><button type="button" class="trading-return-tab active" data-trading-tab="description" role="tab" aria-selected="true">说明</button><button type="button" class="trading-return-tab" data-trading-tab="test" role="tab" aria-selected="false">测试</button></div><div class="trading-return-dialog-body"><section data-trading-panel="description">${mcpDescription(service)}</section><section data-trading-panel="test" hidden>${mcpTestForm(service)}</section></div></section></div>`, 'trading-return-mcp');
+    const testable = service.transport !== 'stdio' || service.id === 'indicator-search';
+    const tabs = !testable ? '' : '<div class="trading-return-tabs" role="tablist"><button type="button" class="trading-return-tab active" data-trading-tab="description" role="tab" aria-selected="true">说明</button><button type="button" class="trading-return-tab" data-trading-tab="test" role="tab" aria-selected="false">测试</button></div>';
+    const testPanel = !testable ? '' : `<section data-trading-panel="test" hidden>${mcpTestForm(service)}</section>`;
+    mountOverlay(`<div class="overlay"><section class="modal trading-return-dialog" role="dialog" aria-modal="true" aria-labelledby="trading-return-dialog-title"><div class="modal-header"><div><div class="trading-return-dialog-kicker">MCP SERVICE</div><h2 id="trading-return-dialog-title">${esc(service.name)}</h2></div><button class="icon-button" data-close aria-label="关闭 MCP 详情">${icon('close')}</button></div>${tabs}<div class="trading-return-dialog-body"><section data-trading-panel="description">${mcpDescription(service)}</section>${testPanel}</div></section></div>`, 'trading-return-mcp');
     const overlay = document.querySelector('.trading-return-dialog');
     overlay.querySelectorAll('[data-trading-tab]').forEach(tab => tab.addEventListener('click', () => {
       const selected = tab.dataset.tradingTab;
@@ -280,6 +309,7 @@
   }
   async function runMcpTest(event, service) {
     event.preventDefault();
+    if (service.id === 'indicator-search') { await runIndicatorMcpTest(); return; }
     if (service.id === 'macro-news-search') {
       const button=document.getElementById('trading-return-run-test'),out=document.getElementById('trading-return-output');
       button.disabled=true;out.textContent='正在检索本地新闻正文，独立 Agent 核查时间边界和内容泄漏…';
@@ -302,12 +332,37 @@
     button.disabled = true; button.textContent = '检索与核验中…';
     output.className = 'trading-return-output pending'; output.innerHTML = '<span>服务正在检索，time gate agent 正在核验召回新闻…</span>';
     try {
-      const result = await options.api('/api/trading-return/mcp-test', {method:'POST', body:JSON.stringify({server:service.id, question, cutoff, ...(service.id === 'neodata-local-search-v4' ? {} : {keywords}), family, limit})});
+      const result = await options.api('/api/trading-return/mcp-test', {method:'POST', body:JSON.stringify({server:service.id, question, cutoff, ...(service.id === 'neodata-local-search-v4' ? {} : service.id === 'loca_lembedding_search' ? {query:keywords} : {keywords}), family, limit})});
       output.className = `trading-return-output ${esc(result.status || '')}`;
+      if (service.id === 'loca_lembedding_search' && result.status === 'ok') {
+        output.innerHTML = `<div class="trading-return-output-summary"><strong>通过审核的段落 · ${result.results.length}</strong>
+          <span>${esc(result.time_gate.model)} · 已审核 ${Number(result.time_gate.checked)} 段</span></div>` +
+          result.results.map(row => `<article class="local-embedding-hit"><strong>${esc(row.title)}</strong>
+            <small>${esc(row.source_name)} · ${esc(row.published_at)} · 第 ${Number(row.chunk_number)} 段 · 相似度 ${Number(row.similarity).toFixed(4)}</small>
+            <p>${esc(row.body)}</p><details><summary>来源与段落定位</summary><pre>${esc(pretty(row))}</pre></details></article>`).join('');
+        return;
+      }
       output.innerHTML = `<div class="trading-return-output-summary"><strong>${esc(result.status === 'ok' ? (service.id === 'neodata-local-search-v4' ? 'Search Agent 已基于合规新闻回答问题' : service.id === 'neodata-local-search-v3' ? '核验通过，已逐条返回新闻摘要' : '核验通过，已返回合规新闻') + (result.retrieval_status === 'partial' ? '（部分来源不可用）' : '') : result.status === 'no_results' ? '检索完成，但没有合规新闻' : result.status === 'failed' ? '内容审核连续 5 次失败，本题测试失败' : '服务暂不可用')}</strong><span>${esc((result.time_gate?.model || 'gpt-6.1-sol'))} · accepted ${Number(result.time_gate?.accepted || 0)} / checked ${Number(result.time_gate?.checked || 0)}</span></div><pre>${esc(pretty(result))}</pre>`;
     } catch (error) {
       output.className = 'trading-return-output unavailable'; output.innerHTML = `<span>${esc(error.message)}</span>`;
     } finally { button.disabled = false; button.textContent = '再次运行测试'; }
+  }
+  async function runIndicatorMcpTest() {
+    const button = document.getElementById('trading-return-run-test'), output = document.getElementById('trading-return-output');
+    button.disabled = true; button.textContent = '检索与审核中…';
+    output.className = 'trading-return-output pending'; output.textContent = '正在读取合约行情，Time Gate Agent 将审核完整周期与截止时间…';
+    try {
+      const result = await options.api('/api/trading-return/mcp-test', {method:'POST', body:JSON.stringify({
+        server:'indicator-search', contract_name:document.getElementById('indicator-search-contract').value.trim(),
+        start_date:document.getElementById('indicator-search-start').value, end_date:document.getElementById('indicator-search-end').value,
+        data_cutoff:window.OilTime.fromInput(document.getElementById('indicator-search-cutoff').value),
+        period:document.getElementById('indicator-search-period').value,
+        limit:Number(document.getElementById('indicator-search-limit').value), offset:Number(document.getElementById('indicator-search-offset').value)})});
+      output.className = `trading-return-output ${esc(result.status || '')}`;
+      const labels = {ok:'审核通过，已返回合约指标',no_results:'没有满足时间边界的已核验 K 线',unavailable:'查询或审核未通过，未返回数值'};
+      output.innerHTML = `<div class="trading-return-output-summary"><strong>${esc(labels[result.status] || '查询完成')}</strong><span>${Number(result.returned_count || 0)} 条 · Time Gate ${esc(result.time_gate?.status || result.reason || '')}${result.pagination?.next_offset != null ? ' · 下一页偏移 ' + Number(result.pagination.next_offset) : ''}</span></div><pre>${esc(pretty(result))}</pre>`;
+    } catch(error) { output.className = 'trading-return-output unavailable'; output.textContent = error.message; }
+    finally { button.disabled = false; button.textContent = '再次运行测试'; }
   }
   async function runMacroFactorsMcpTest() {
     const button = document.getElementById('trading-return-run-test'), output = document.getElementById('trading-return-output');
@@ -318,11 +373,16 @@
         start_date:document.getElementById('macro-factors-search-start').value, end_date:document.getElementById('macro-factors-search-end').value,
         ...(document.getElementById('trading-return-cutoff').value ? {data_cutoff:window.OilTime.fromInput(document.getElementById('trading-return-cutoff').value)} : {}),
         limit:Number(document.getElementById('trading-return-limit').value), offset:Number(document.getElementById('macro-factors-search-offset').value)};
+      const contract = document.getElementById('macro-factors-search-contract')?.value?.trim();
+      if (contract) body.contract = contract;
       const result = await options.api('/api/trading-return/mcp-test', {method:'POST',body:JSON.stringify(body)});
       output.className = `trading-return-output ${esc(result.status)}`;
       const labels = {ok:'审核完成，已返回指标数据',no_results:'没有满足截止时间的已核验数据',unavailable:'审核或数据服务未通过，未返回数值'};
+      const clReason = {before_first_trade:'查询区间早于合约挂牌日', after_last_trade:'查询区间晚于合约最后交易日', no_cl_trade_date:'区间内没有适用的交易日或结算日'}[result.reason];
+      const clWindow = result.interval_gate?.cl_contract;
+      const clDates = clWindow ? ` · ${esc(clWindow.contract)} 挂牌期 ${esc(clWindow.first_trade)} 至 ${esc(clWindow.last_trade)}` : '';
       const next = result.pagination?.next_offset;
-      output.innerHTML = `<div class="trading-return-output-summary"><strong>${esc(labels[result.status] || '查询完成')}</strong><span>${esc(result.time_gate?.model || 'gpt-6.1-sol')} · ${Number(result.returned_count || 0)} 条${next != null ? ' · 下一页偏移 ' + Number(next) : ''}</span></div><pre>${esc(pretty(result))}</pre>`;
+      output.innerHTML = `<div class="trading-return-output-summary"><strong>${esc(clReason || labels[result.status] || '查询完成')}${clDates}</strong><span>${esc(result.time_gate?.model || 'gpt-6.1-sol')} · ${Number(result.returned_count || 0)} 条${next != null ? ' · 下一页偏移 ' + Number(next) : ''}</span></div><pre>${esc(pretty(result))}</pre>`;
     } catch(error) { output.className = 'trading-return-output unavailable'; output.textContent = error.message; }
     finally { button.disabled = false; button.textContent = '再次运行测试'; }
   }
@@ -556,8 +616,8 @@
   }
   function experimentDetailMetricMarkup(run) {
     const metrics = Array.isArray(run.metrics) ? run.metrics : [];
-    const forecastMetrics = nextDayDirectionMetricMarkup(metrics);
-    const v3 = metrics.filter(item => item.metric === 'trading_environment' && ['env-v3','env-v4','env-v5','env-v6','env-v7'].includes(item.environment_id));
+    const forecastMetrics = nextDayDirectionMetricMarkup(metrics) + searchRubricMetricMarkup(metrics) + dataGapMetricMarkup(metrics);
+    const v3 = metrics.filter(item => item.metric === 'trading_environment' && ['env-v3','env-v4','env-v5','env-v6','env-v7','env-v8','env-v9'].includes(item.environment_id));
     if (v3.length) {
       return forecastMetrics + v3.map(item => `<div class="experiment-detail-metrics" data-v3-ledger="${esc(item.family)}-${esc(item.path)}"><strong>${esc(item.family)} · ${esc(item.path?.startsWith('fixed') ? '固定一手' : '标准风险仓位')} · ${esc(item.path?.endsWith('stress') ? '压力滑点' : '基准滑点')}</strong><span>${item.eligible_for_ranking ? '正式口径' : '参考 / 待核验'} · 已结算 ${Number(item.count || 0)}/${Number(item.total || 0)}</span>${Number(item.count || 0) ? `<span>净收益 ${Number(item.profit).toFixed(2)} ${esc(item.currency === 'USD' ? '美元' : '元')}</span><span>收益率 ${Number(item.total_return_pct).toFixed(3)}%</span><span>当前资金 ${Number(item.final_equity).toFixed(2)} ${esc(item.currency === 'USD' ? '美元' : '元')}</span><span>最大回撤 ${Number(item.max_drawdown_pct).toFixed(3)}%</span><span>最大单日亏损 ${Number(item.max_single_day_loss).toFixed(2)} ${esc(item.currency === 'USD' ? '美元' : '元')}</span><span>手续费 ${Number(item.cumulative_fees).toFixed(2)} ${esc(item.currency === 'USD' ? '美元' : '元')}</span><span>滑点 ${Number(item.cumulative_slippage).toFixed(2)} ${esc(item.currency === 'USD' ? '美元' : '元')}</span><span>交易 ${Number(item.trading_days)} 天</span>` : '<span>等待行情或结算参数，不计净收益</span>'}</div>`).join('');
     }
@@ -607,7 +667,7 @@
     experimentDetailPage = Math.max(1, Math.min(experimentDetailPage, pages));
     const shown = cases;
     const runCards = runs.length ? runs.map(run => `<article class="experiment-detail-run"><div><span class="trading-return-card-kicker">${esc(run.mode === 'live' ? 'LIVE TRADING' : experimentBmkLabel(run.bmk_id || 'backtesting-v1'))}</span><h4>${esc(run.model || 'gpt-6.1-sol')}</h4><p>数据集 ${esc(run.dataset_id || '—')} · ${esc(run.run_id || '')}</p></div><div class="experiment-detail-run-stats"><strong>${esc(experimentDetailRunStatus(run, run.mode === 'live' ? 'live-trading' : 'backtesting-v1'))}</strong>${experimentRunProgress(run, run.mode === 'live' ? '实盘' : '回测')}<span>成功 ${Number(run.succeeded || 0)} · 失败 ${Number(run.failed || 0)}</span>${experimentDetailMetricMarkup(run)}</div></article>`).join('') : '<div class="trading-return-empty">评估运行尚未启动。</div>';
-    const rows = shown.length ? shown.map(item => `<article class="experiment-case-row" data-experiment-case-run="${esc(item.run_id)}" data-experiment-case-id="${esc(item.case_id || '')}" tabindex="0" role="button"><div><span class="trading-return-card-kicker">${esc(item.run_mode === 'live' ? 'LIVE TRADING' : experimentBmkLabel(item.bmk_id || 'backtesting-v1'))} · ${esc(item.model)}</span><h4>${esc(item.case_id || '未命名题目')}</h4><p>${esc(item.family || '—')} · ${esc(item.input_date || '—')} → ${esc(item.target_date || '—')}</p></div><div class="experiment-case-row-result"><span class="trading-return-status ${esc(item.status || 'pending')}">${esc(item.status === 'success' ? '已完成' : item.status === 'predicted_pending' ? '待结算' : item.status || '进行中')}</span><span>${item.has_prediction ? '已有输出' : '等待输出'}</span><span>点击查看完整记录 ›</span></div></article>`).join('') : '<div class="trading-return-empty">当前没有可展示的逐题记录。</div>';
+    const rows = shown.length ? shown.map(item => `<article class="experiment-case-row" data-experiment-case-run="${esc(item.run_id)}" data-experiment-case-id="${esc(item.case_id || '')}" tabindex="0" role="button"><div><span class="trading-return-card-kicker">${esc(item.run_mode === 'live' ? 'LIVE TRADING' : experimentBmkLabel(item.bmk_id || 'backtesting-v1'))} · ${esc(item.model)}</span><h4>${esc(item.case_id || '未命名题目')}</h4><p>${esc(item.family || '—')} · ${esc(item.input_date || '—')} → ${esc(item.target_date || '—')}</p></div><div class="experiment-case-row-result"><span class="trading-return-status ${esc(item.status || 'pending')}">${esc(item.status === 'success' ? '已完成' : item.status === 'predicted_pending' ? '待结算' : item.status || '进行中')}</span><span>${item.has_prediction ? '已有输出' : '等待输出'}</span>${item.data_gap_count != null ? `<span>数据缺口 ${Number(item.data_gap_count)} 项</span>` : ''}<span>点击查看完整记录 ›</span></div></article>`).join('') : '<div class="trading-return-empty">当前没有可展示的逐题记录。</div>';
     return `<div class="trading-return-page experiment-detail-page"><section class="trading-return-section"><div class="trading-return-section-heading"><div><button type="button" class="research-link experiment-back-button" data-experiment-back>‹ 返回 Setup</button><div class="trading-return-card-kicker">EXPERIMENT DETAIL</div><h3>${esc(item.name || '实验详情')}</h3><p>${esc(item.submitter || '')} · ${esc((item.models || []).join('、'))} · ${esc((item.bmk || []).map(experimentBmkLabel).join('、'))}</p></div><span class="trading-return-gate-label">${esc(experimentLiveStatus(item))}</span></div><div class="experiment-detail-status-grid"><div><span>回测</span><strong>${esc(experimentBacktestStatus(item))}</strong></div><div><span>实盘</span><strong>${esc(experimentLiveStatus(item))}</strong></div><div><span>记录</span><strong>输入 · Prompt · 分析 · 交互 · 输出</strong></div></div><div class="trading-return-tabs experiment-detail-tabs" role="tablist"><button type="button" class="trading-return-tab ${experimentDetailTab === 'backtest' ? 'active' : ''}" data-experiment-detail-tab="backtest" role="tab" aria-selected="${experimentDetailTab === 'backtest'}">回测详情</button><button type="button" class="trading-return-tab ${experimentDetailTab === 'live' ? 'active' : ''}" data-experiment-detail-tab="live" role="tab" aria-selected="${experimentDetailTab === 'live'}">实盘详情</button></div>${experimentDetailTab === 'backtest' ? experimentEnsembleMarkup(item) : '<div class="trading-return-empty experiment-live-note">实盘按每日新题单独记录；每个模型每道实盘题只有一条运行记录。</div>'}<div class="experiment-detail-run-list">${runCards}</div><div class="experiment-detail-case-header"><div><h4>${experimentDetailTab === 'live' ? '实盘逐题结果' : '回测逐题评估结果'}</h4><p>点击一行查看模型实际输入、公开分析、工具交互、最终输出及环境启用的 Agent 检查结果。</p></div><span>${totalCaseCount} 题</span></div><div class="experiment-detail-case-list">${rows}</div><div class="trading-return-pagination"><span>显示 ${totalCaseCount ? (experimentDetailPage - 1) * pageSize + 1 : 0}–${Math.min(experimentDetailPage * pageSize, totalCaseCount)} / ${totalCaseCount}</span><div><button type="button" class="button secondary" data-experiment-detail-page="previous" ${experimentDetailPage <= 1 ? 'disabled' : ''}>上一页</button><span>${experimentDetailPage} / ${pages}</span><button type="button" class="button secondary" data-experiment-detail-page="next" ${experimentDetailPage >= pages ? 'disabled' : ''}>下一页</button></div></div></section></div>`;
   }
   function experimentDetailDataSignature(value) {
@@ -695,9 +755,52 @@
     const result = grade.status === 'graded' ? `真实方向：${labels[grade.actual] || '未知'} · ${grade.correct ? '预测正确' : '预测错误'}` : '等待有效收盘价，尚未评估';
     return `<section class="experiment-case-section" data-next-day-direction-evaluation><h3>次日涨跌方向评估</h3><p>模型预测：${esc(labels[grade.predicted] || '未知')} · ${esc(result)}</p><p>${esc(grade.input_date || '')} → ${esc(grade.target_date || '')} · 当前收盘 ${esc(grade.current_close ?? '未知')} · 次日收盘 ${esc(grade.target_close ?? '未知')}</p><p>方向按次日收盘价相对当前收盘价判定，与交易动作及交易收益分别评估。</p></section>`;
   }
+  function searchRubricMetricMarkup(metrics) {
+    const row = metrics.find(item => item.metric === 'search_rubric' && item.scope === 'overall');
+    if (!row) return '';
+    const score = row.search_score == null ? '—' : Number(row.search_score).toFixed(2);
+    const families = metrics.filter(item => item.metric === 'search_rubric' && item.scope === 'family');
+    return `<div class="experiment-detail-metrics" data-search-rubric-summary><strong>搜索 Rubric 均分 ${score} / 100</strong><span>已评分 ${Number(row.count || 0)} / ${Number(row.total || 0)} · 覆盖 ${(Number(row.coverage || 0) * 100).toFixed(1)}%</span><span>评分失败 ${Number(row.failed || 0)} · 无法评分 ${Number(row.unavailable || 0)} · 待评分 ${Number(row.pending || 0)}</span>${families.map(item => `<span>${esc(item.family)} · ${item.search_score == null ? '—' : Number(item.search_score).toFixed(2)} / 100 · ${Number(item.count || 0)}/${Number(item.total || 0)}题</span>`).join('')}<span>只评实际检索命中，独立于涨跌准确率和交易收益</span></div>`;
+  }
+  function searchEvaluationMarkup(trace) {
+    const grade = trace.search_evaluation;
+    if (!grade) return '';
+    const labels = {graded:'评分完成',failed:'评分失败',not_applicable:'无对应搜索 Rubric',not_available:'证据不可用'};
+    const score = grade.status === 'graded' ? `${Number(grade.score).toFixed(0)} / 100` : '未评分';
+    const items = (grade.items || []).map(item => `<details><summary>${esc(item.id)} · ${esc(item.title)} · ${Number(item.earned_points)} / ${Number(item.max_points)}</summary>${(item.checks || []).map(check => `<article><p><strong>${Number(check.earned_points)} / ${Number(check.max_points)}分</strong> · ${esc(check.condition)}</p><p>${esc(check.reason || '')}</p>${(check.evidence_refs || []).map(ref => `<blockquote>${esc(ref.id)}：${esc(ref.quote)}</blockquote>`).join('')}${check.query_ids?.length ? `<p>实际查询：${esc(check.query_ids.join('、'))}</p>` : ''}</article>`).join('')}</details>`).join('');
+    return `<section class="experiment-case-section" data-search-rubric-evaluation><h3>搜索 Rubric 评分 · ${score}</h3><p>${esc(labels[grade.status] || grade.status)}${grade.status !== 'graded' ? ' · ' + esc(grade.message || grade.reason || '') : ''}</p><p>以本题实际工具调用和返回为依据；各检查项累加，不按预测方向或交易收益给分。</p>${items}<details><summary>评分 JSON</summary><pre>${esc(pretty(grade))}</pre></details></section>`;
+  }
+  function dataGapMetricMarkup(metrics) {
+    const row = metrics.find(item => item.metric === 'data_gap' && item.scope === 'overall');
+    if (!row) return '';
+    const average = item => item.average_gap_count == null ? '—' : Number(item.average_gap_count).toFixed(2);
+    const families = metrics.filter(item => item.metric === 'data_gap' && item.scope === 'family');
+    return `<div class="experiment-detail-metrics" data-gap-summary>
+      <strong>每题平均数据缺口 ${average(row)} 项</strong>
+      <span>已评估 ${Number(row.count)} / ${Number(row.total)} 题</span>
+      <span>无策略 ${Number(row.skipped || 0)} · 轨迹不可用 ${Number(row.unavailable || 0)} · 失败 ${Number(row.failed || 0)} · 待评估 ${Number(row.pending || 0)}</span>
+      ${families.length > 1 ? families.map(item => `<span>${esc(item.family)} · ${average(item)} 项/题</span>`).join('') : ''}
+      <span class="data-gap-summary-text">${esc(row.summary || '')}</span>
+    </div>`;
+  }
+  function dataEvaluationMarkup(trace) {
+    const grade = trace.data_evaluation;
+    if (!grade) return '';
+    const items = (grade.gaps || []).map(item => `<details>
+      <summary>${esc(item.name)}</summary>
+      <p>${esc(item.reason)}</p><p>策略原文 · ${esc(item.strategy_quote)}</p>
+      <p>请求意图 · ${esc(item.intent_id)} · ${esc(item.intent_quote)}</p>
+      <p>时间依据 · ${esc(item.time_basis)}</p>
+    </details>`).join('');
+    return `<section class="experiment-case-section data-eval-comment" data-gap-evaluation>
+      <h3>数据缺口评估 · Data Eval Agent</h3><p>${esc(trace.comment || grade.comment || '')}</p>
+      ${items}${grade.status === 'failed' ? `<p>${esc(grade.message || grade.reason || '')}</p>` : ''}
+      ${grade.cutoff_utc ? `<p>检索截止 · ${esc(grade.cutoff_utc)}</p>` : ''}
+    </section>`;
+  }
   function memoryLeakageMarkup(trace) {
     const check = trace.memory_leakage_check;
-    if (!check && !['env-v2','env-v3','env-v4','env-v5','env-v6','env-v7'].includes(trace.trading_environment_id)) return '';
+    if (!check && !['env-v2','env-v3','env-v4','env-v5','env-v6','env-v7','env-v8','env-v9'].includes(trace.trading_environment_id)) return '';
     const status = check?.status || 'not_checked';
     const labels = {completed:'检查完成', failed:'检查失败', not_available:'未能检查', not_checked:'尚未检查', running:'检查中'};
     const entries = check?.result?.[trace.case_id];
@@ -712,7 +815,7 @@
       const analysis = trace.public_analysis?.analysis_document || trace.public_analysis?.decision_document || '';
       const conversation = trace.conversation || [];
       const finalAnswer = trace.final_answer || conversation.find(item => item.type === 'final_answer')?.text || null;
-      const caseMarkup = `<section class="experiment-case-side" role="dialog" aria-modal="true" aria-labelledby="experiment-case-title"><div class="modal-header"><div><div class="trading-return-dialog-kicker">CASE RECORD</div><h2 id="experiment-case-title">${esc(caseId)}</h2><p class="experiment-case-dialog-subtitle">${esc(runId)} · ${esc(trace.status || '—')}</p></div><button class="icon-button" data-close-case aria-label="关闭题目记录">${icon('close')}</button></div><div class="trading-return-dialog-body"><section class="experiment-case-section"><h3>模型输入</h3><pre>${esc(pretty(trace.model_input || {}))}</pre></section><section class="experiment-case-section"><h3>公开分析过程</h3><pre>${esc(analysis || '暂无公开分析文档')}</pre></section><section class="experiment-case-section"><h3>交互过程</h3><pre>${esc(pretty(conversation))}</pre></section><section class="experiment-case-section"><h3>最终输出</h3><pre>${esc(pretty(finalAnswer || {}))}</pre></section>${directionEvaluationMarkup(trace)}${memoryLeakageMarkup(trace)}</div></section>`;
+      const caseMarkup = `<section class="experiment-case-side" role="dialog" aria-modal="true" aria-labelledby="experiment-case-title"><div class="modal-header"><div><div class="trading-return-dialog-kicker">CASE RECORD</div><h2 id="experiment-case-title">${esc(caseId)}</h2><p class="experiment-case-dialog-subtitle">${esc(runId)} · ${esc(trace.status || '—')}</p></div><button class="icon-button" data-close-case aria-label="关闭题目记录">${icon('close')}</button></div><div class="trading-return-dialog-body"><section class="experiment-case-section"><h3>模型输入</h3><pre>${esc(pretty(trace.model_input || {}))}</pre></section><section class="experiment-case-section"><h3>公开分析过程</h3><pre>${esc(analysis || '暂无公开分析文档')}</pre></section>${dataEvaluationMarkup(trace)}<section class="experiment-case-section"><h3>交互过程</h3><pre>${esc(pretty(conversation))}</pre></section><section class="experiment-case-section"><h3>最终输出</h3><pre>${esc(pretty(finalAnswer || {}))}</pre></section>${directionEvaluationMarkup(trace)}${searchEvaluationMarkup(trace)}${memoryLeakageMarkup(trace)}</div></section>`;
       const detailOverlay = document.querySelector('.experiment-detail-overlay');
       if (detailOverlay) {
         detailOverlay.insertAdjacentHTML('beforeend', caseMarkup);
@@ -751,7 +854,7 @@
       <label class="experiment-choice wide"><input id="trading-return-experiment-strategy-enabled" type="checkbox" checked><span>使用策略文档</span></label>
       <label class="trading-return-field wide"><span>策略文档（Markdown）</span><input id="trading-return-experiment-file" type="file" accept=".md,text/markdown" required><small>只接受 .md 文件，最大 512 KB；取消使用策略文档可创建无策略对照实验。</small></label>
       <label class="trading-return-field wide"><span>Prompt</span><textarea id="trading-return-experiment-prompt" rows="6" placeholder="补充实验策略、新闻使用边界和推理要求"></textarea></label>
-    </div><div class="trading-return-test-actions"><button class="button primary" type="submit" id="trading-return-create-experiment">提交并交给 Codex CLI</button><span class="trading-return-form-hint">输出字段由 Env Server 注入；Env v2 输出四个交易字段；Env v3 / v4 / v5 只输出方向，由交易台计算手数和退出；Env v4 / v5 还要求数据有据可查，未查到则明确未知；Env v5 的非指标信息还必须来自新闻或五年内未变化的常识。Env v7 继承 v5，并额外输出 next_day_direction，单独统计次日涨跌方向准确率。</span></div></form>`;
+    </div><div class="trading-return-test-actions"><button class="button primary" type="submit" id="trading-return-create-experiment">提交并交给 Codex CLI</button><span class="trading-return-form-hint">输出字段由 Env Server 注入；Env v2 输出四个交易字段；Env v3 / v4 / v5 只输出方向，由交易台计算手数和退出；Env v4 / v5 还要求数据有据可查，未查到则明确未知；Env v5 的非指标信息还必须来自新闻或五年内未变化的常识。Env v7 继承 v5，并额外输出 next_day_direction，单独统计次日涨跌方向准确率。Env v8 增加搜索 Rubric 评分。选择 Env v9 并传入策略文档后，还会评估每题的数据缺口。</span></div></form>`;
   }
   function openExperimentDialog() {
     mountOverlay(`<div class="overlay"><section class="modal trading-return-dialog experiment-dialog" role="dialog" aria-modal="true" aria-labelledby="trading-return-experiment-title"><div class="modal-header"><div><div class="trading-return-dialog-kicker">EXPERIMENT SETUP</div><h2 id="trading-return-experiment-title">创建实验</h2></div><button class="icon-button" data-close aria-label="关闭创建实验面板">${icon('close')}</button></div><div class="trading-return-dialog-body">${experimentForm()}</div></section></div>`, 'trading-return-experiment');
@@ -804,15 +907,16 @@
     if (catalog) return catalog;
     if (!catalogPending) catalogPending = options.api('/api/trading-return').then(async value => {
       const rows = [...(value.mcp || [])];
-      if (!rows.some(row => row.id === 'macro-factors-search')) {
+      const extensionIds = ['macro-factors-search', 'indicator-search', 'tushare_search_mcp', 'findesk_search_mcp'];
+      if (extensionIds.some(id => !rows.some(row => row.id === id))) {
         const extensions = await options.api('/mcp-extensions.json').catch(() => ({mcp:[]}));
-        for (const row of extensions.mcp || []) if (row.id === 'macro-factors-search' && !rows.some(item => item.id === row.id)) rows.push(row);
+        for (const row of extensions.mcp || []) if (extensionIds.includes(row.id) && !rows.some(item => item.id === row.id)) rows.push(row);
       }
       catalog = {...value, mcp:rows.map(row => ({...row, name:mcpLabel(row.id, row.name)}))}; return catalog;
     }).finally(() => { catalogPending = null; });
     return catalogPending;
   }
-  function initialize(next) { options = next; if (!bmkCountdownTimer) bmkCountdownTimer = setInterval(updateBmkCountdowns,1000); if (!bmkRefreshTimer) bmkRefreshTimer = setInterval(() => { if (active && currentSubsection === 'bmk-live') loadBmk(true); if (active && currentSubsection === 'experiment-setup') { loadExperiments(true); if (experimentDetail) refreshExperimentDetail(); } },5000); if (window.location?.search?.includes('mcp=macro-factors-search')) setTimeout(openLinkedMcp,0); }
+  function initialize(next) { options = next; if (!bmkCountdownTimer) bmkCountdownTimer = setInterval(updateBmkCountdowns,1000); if (!bmkRefreshTimer) bmkRefreshTimer = setInterval(() => { if (active && currentSubsection === 'bmk-live') loadBmk(true); if (active && currentSubsection === 'experiment-setup') { loadExperiments(true); if (experimentDetail) refreshExperimentDetail(); } },5000); if (['macro-factors-search','indicator-search','loca_lembedding_search'].includes(new URLSearchParams(window.location?.search || '').get('mcp'))) setTimeout(openLinkedMcp,0); }
   function show(view) {
     currentSubsection = view?.subsection || 'model-server'; active = true; bmkPage = 1; render();
     loadCatalog().then(() => { render(); if (bmkSections.includes(currentSubsection)) loadBmk(); if (['experiment-leaderboard','experiment-setup'].includes(currentSubsection)) loadExperiments(); }).catch(error => { const target = root(); if (target) target.innerHTML = `<div class="trading-return-empty"><h3>Trading Return 服务目录读取失败</h3><p>${esc(error.message)}</p></div>`; });
@@ -820,8 +924,9 @@
   function hide() { active = false; }
   window.TradingReturn = {initialize, show, hide};
   function openLinkedMcp() {
-    if (new URLSearchParams(window.location.search).get('mcp') !== 'macro-factors-search') return;
+    const serviceId = new URLSearchParams(window.location.search).get('mcp');
+    if (!['macro-factors-search','indicator-search','loca_lembedding_search'].includes(serviceId)) return;
     document.querySelector('[data-research-section="trading-return"][data-research-subsection="mcp-server"]')?.click();
-    loadCatalog().then(() => openMcpDialog(catalog.mcp.find(row => row.id === 'macro-factors-search')));
+    loadCatalog().then(() => openMcpDialog(catalog.mcp.find(row => row.id === serviceId)));
   }
 })();

@@ -49,26 +49,12 @@ assert.equal(signedIndex[0].change,2);
 assert.equal(signedIndex[0].change_pct,null);
 
 const html = fs.readFileSync(new URL('../static/index.html',import.meta.url),'utf8');
-assert.ok(html.includes('id="indicator-nav"'));
-assert.ok(html.includes('id="indicator-workspace"'));
-assert.ok(html.includes('data-indicator="dxy"'));
-assert.ok(html.includes('data-indicator="us10y_real"'));
-assert.ok(html.includes('data-indicator="us10y"'));
-assert.ok(html.includes('data-indicator="g8"'));
-for (const id of ['acm_tp10','us30y','breakeven10y','gpr','ofr_fsi','vix','spdr']) {
-  assert.ok(html.includes(`data-indicator="${id}"`));
-  assert.ok(context.window.MacroIndicators.definitions[id]);
-}
-for (const id of ['cn_gold_reserves','us_epu','cn_house_yoy','usd_reserve_share','gold_reserve_share','marshall_k','gold_physical_ratio']) {
-  assert.ok(html.includes(`data-indicator="${id}"`));
-  assert.ok(['monthly','quarterly'].includes(context.window.MacroIndicators.definitions[id].frequency));
-}
-for (const id of ['sofr_iorb','gvz','cftc_gold_net','comex_gold_stock','shfe_au_warrant','comex_basis','fed_cycle','fed_total_assets','gold_ratios','economic_calendar']) {
-  assert.ok(html.includes(`data-indicator="${id}"`));
-  assert.ok(context.window.MacroIndicators.definitions[id]);
-}
-assert.ok(!html.includes('indicator-frequency-label'));
-assert.equal((html.match(/data-indicator="/g)||[]).length,28);
+assert.ok(html.includes('data-research-section="macro-factors"'));
+assert.ok(!html.includes('id="indicator-nav"'));
+assert.ok(!html.includes('factor-directory-items'));
+assert.ok(!html.includes('factor-directory-search'));
+assert.ok(!html.includes('data-research-subsection="SC"'));
+assert.equal(Object.keys(context.window.MacroIndicators.definitions).length,28,'Legacy financial charts remain available');
 const source = fs.readFileSync(new URL('../static/app.js',import.meta.url),'utf8');
 const node = {addEventListener(){}};
 const app = {document:{querySelector(){return node;},querySelectorAll(){return [];},addEventListener(){}},
@@ -97,3 +83,8 @@ controller.selectIndicator('dxy');controller.changeCategory('macro');assert.equa
 controller.selectIndicator('dxy');controller.selectResearch('trading-return','model-server');assert.equal(state().indicatorId,'');
 controller.selectIndicator('dxy');controller.showOverview();assert.equal(state().indicatorId,'');
 console.log('Dollar index and yield aggregation, units and section navigation passed.');
+
+controller.selectResearch('macro-factors');assert.equal(state().researchSection,'macro-factors');assert.equal(state().researchSubsection,'all');assert.equal(state().macroFactorId,'');
+controller.selectResearch('macro-factors','sc_volume');assert.equal(state().researchSubsection,'all');assert.equal(state().macroFactorId,'sc_volume');
+controller.selectResearch('macro-factors');assert.equal(state().macroFactorId,'');
+console.log('Macro Factors has one entry, with legacy factor links passed into its shared filter.');

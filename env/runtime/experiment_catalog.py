@@ -1,5 +1,6 @@
 """Settings and publication state for explicitly named experiments only."""
 
+from env.runtime.results_layout import run_directory, uses_experiment_folders
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -28,7 +29,12 @@ def experiment_catalog(root, runs):
         anchor = records[0]
         batch = _read(root / "batches" / (experiment_id + ".json"))
         state = _read(root / "batches" / (experiment_id + "-execution.json"))
-        dataset = _read(root / "runs" / anchor["run_id"] / "dataset.json")
+        try:
+            run_root = (run_directory(root, anchor['run_id']) if uses_experiment_folders(root)
+                        else root / 'runs' / anchor['run_id'])
+            dataset = _read(run_root / "dataset.json")
+        except KeyError:
+            dataset = {}
         manifest = dataset.get("manifest", {})
         latest = {}
         for run in records:

@@ -83,12 +83,13 @@ def pdf_text(path):
 
 
 def _raw_document(row):
-    path=(OIL_ROOT/(row.get('source_capture') or '')).resolve()
+    from front_end.paths import oil_source_path
+    path=oil_source_path(OIL_ROOT,row.get('source_capture') or '').resolve()
     if not path.is_file():return None,None,None
     envelope=json.loads(path.read_text())
     for raw in envelope.get('raw_sources',[]):
         if raw.get('url')!=row['url']:continue
-        source=(OIL_ROOT/raw['path']).resolve()
+        source=oil_source_path(OIL_ROOT,raw['path']).resolve()
         if source.is_file():
             data=source.read_bytes()
             if hashlib.sha256(data).hexdigest()==raw['sha256']:
@@ -109,29 +110,38 @@ def _local_story(row):
                 language=data.get('language','original'),method='local_news_full_body')
 
 
-def read_article(identifier,root=CONTENT_ROOT):
+def read_article(identifier,root=CONTENT_ROOT,*,version=None):
     if not re.fullmatch('[a-f0-9]{64}',identifier):raise ValueError('invalid_article_id')
-    pointer=json.loads((Path(root)/identifier/'current.json').read_text())
-    version=pointer['version']
+    pinned=version is not None
+    if version is None:
+        pointer=json.loads((Path(root)/identifier/'current.json').read_text())
+        version=pointer['version']
     if not re.fullmatch('[a-f0-9]{64}',version):raise ValueError('invalid_article_version')
     data=json.loads((Path(root)/identifier/(version+'.json')).read_text())
     if hashlib.sha256(data['body'].encode()).hexdigest()!=data['body_sha256']:raise ValueError('article_body_hash_mismatch')
+    if pinned and hashlib.sha256(json.dumps(data,sort_keys=True,ensure_ascii=False).encode()).hexdigest()!=version:
+        raise ValueError('article_version_hash_mismatch')
     return data
 
 
 def content_info(row,root=CONTENT_ROOT):
     ident=article_id(row)
     try:
-        value=read_article(ident,root)
+        version=row.get('article_version')
+        value=read_article(ident,root,version=version)
         return dict(article_id=ident,body_available=True,body_characters=len(value['body']),
+            article_version=version,
             content_kind=value['content_kind'],excerpt=value['body'][:280],body_cached_at=value['body_cached_at'],
-            local_content_url='/api/macro-news/article?id='+ident)
+            local_content_url='/api/macro-news/article?id='+ident+('&version='+version if version else ''))
     except (OSError,ValueError,KeyError):return dict(article_id=ident,body_available=False,content_kind='pending',excerpt='')
 
 
 def extra_documents(root=CONTENT_ROOT):
-    try:return json.loads((Path(root)/'discovered.json').read_text())
-    except (OSError,ValueError):return []
+    rows=[]
+    for filename in ('discovered.json', 'oil_supplements.json'):
+        try:rows.extend(json.loads((Path(root)/filename).read_text()))
+        except (OSError,ValueError):pass
+    return rows
 
 
 def capture(row,root=CONTENT_ROOT,allow_network=True,refresh=False):
@@ -140,6 +150,11 @@ def capture(row,root=CONTENT_ROOT,allow_network=True,refresh=False):
         try:
             cached=read_article(ident,root)
             if cached.get('source_capture')==row.get('source_capture'):return cached
+            # A file reorganization is not a new capture or a new availability time.
+            from front_end.paths import oil_source_path
+            previous=oil_source_path(OIL_ROOT,cached.get('source_capture') or '')
+            current=oil_source_path(OIL_ROOT,row.get('source_capture') or '')
+            if previous.is_file() and previous.resolve()==current.resolve():return cached
         except (OSError,ValueError,KeyError):pass
     local=_local_story(row);raw,source,envelope=_raw_document(row)
     method='captured_html';parser=None

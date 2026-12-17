@@ -14,17 +14,30 @@ for(const id of ['macro-factors-search-name','macro-factors-search-start','macro
 assert.ok(!form.includes('trading-return-question'));
 assert.ok(source.includes('filter(row => row.experiment_selectable !== false)'));
 const calls=[];
-hooks.configureApi(async path => {calls.push(path);return path === '/api/trading-return' ? {mcp:[{id:'local-search'}]} : {mcp:[{...service,gateway_url:'http://localhost:18768/?mcp=macro-factors-search'}]};});
+const extensions = JSON.parse(fs.readFileSync(new URL('../static/mcp-extensions.json',import.meta.url),'utf8')).mcp;
+const marketRows = extensions.filter(row=>row.kind==='market-data-stdio');
+const contractService = extensions.find(row=>row.id==='indicator-search');
+assert.equal(marketRows.length, 2);
+hooks.configureApi(async path => {calls.push(path);return path === '/api/trading-return' ? {mcp:[{id:'local-search'}]} : {mcp:[{...service,gateway_url:'http://localhost:18768/?mcp=macro-factors-search'},...marketRows]};});
 const oldBackend=await hooks.load();
 assert.equal(oldBackend.mcp.filter(r=>r.id==='macro-factors-search').length,1);
+for (const row of marketRows) {
+  assert.equal(oldBackend.mcp.filter(r=>r.id===row.id).length,1);
+  assert.ok(hooks.cards().includes(row.name));
+  const description=hooks.description(row);
+  assert.ok(description.includes(row.tools[0].name));
+  assert.ok(description.includes('MCP 客户端接入配置'));
+  assert.ok(!description.includes('SQLite 新闻库'));
+  assert.equal(row.experiment_selectable,false);
+}
 assert.ok(calls.includes('/mcp-extensions.json'));
 let destination;
 context.window.location={assign(url){destination=url;}};
 hooks.open(oldBackend.mcp.find(r=>r.id==='macro-factors-search'));
 assert.equal(destination,'http://localhost:18768/?mcp=macro-factors-search');
 calls.length=0;
-hooks.configureApi(async path => {calls.push(path);return {mcp:[service]};});
+hooks.configureApi(async path => {calls.push(path);return {mcp:[service,...marketRows,contractService]};});
 const updatedBackend=await hooks.load();
-assert.equal(updatedBackend.mcp.length,1);
+assert.equal(updatedBackend.mcp.length,4);
 assert.equal(calls.length,1);
 console.log('Macro Factors Search card, legacy catalog recovery, live entry and temporal inputs passed');

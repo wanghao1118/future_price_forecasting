@@ -7,12 +7,12 @@
   <meta name="description" content="共享新闻与策略研究台：统一管理新闻、模型、检索工具与评估环境，支持不同研究任务。">
   <title>Future Signal · 共享新闻与策略研究台</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=layout-20261207">
+  <link rel="stylesheet" href="./styles.css?v=env-v9-20261214">
   <script src="./time.js" defer></script>
   <script src="./contracts.js" defer></script>
   <script src="./macro-indicators.js" defer></script>
-  <script src="./macro-news.js" defer></script>
-  <script src="./trading-return.js?v=gold-strategy-controls-20261129" defer></script>
+  <script src="./macro-news.js?v=unified-news-20261208" defer></script>
+  <script src="./trading-return.js?v=env-v9-20261214" defer></script>
   <script src="./app.js?v=layout-20261207" defer></script>
   <script src="./source-maintenance.js" defer></script>
 </head>
@@ -54,48 +54,14 @@
           </nav>
         </section>
         <section class="contract-navigation" aria-labelledby="contract-heading">
-          <div class="nav-section-heading"><h2 id="contract-heading"><button type="button" class="nav-section-toggle" data-nav-toggle="contracts" aria-label="futures" aria-expanded="true" aria-controls="contract-nav"><span>futures</span><span class="nav-heading-meta"><span class="nav-count" id="contract-count">—</span><span class="nav-chevron" data-icon="chevron-right"></span></span></button></h2></div>
+          <div class="nav-section-heading"><h2 id="contract-heading"><button type="button" class="nav-section-toggle" data-nav-toggle="contracts" aria-label="Futures" aria-expanded="true" aria-controls="contract-nav"><span>Futures</span><span class="nav-heading-meta"><span class="nav-count" id="contract-count">—</span><span class="nav-chevron" data-icon="chevron-right"></span></span></button></h2></div>
           <nav id="contract-nav" aria-label="市场与品种"></nav>
         </section>
         <section class="research-navigation macro-news-navigation" aria-labelledby="macro-news-heading">
           <div class="nav-section-heading"><h2 id="macro-news-heading"><button type="button" class="nav-section-toggle research-nav-item" data-research-section="macro-news" data-research-subsection="all" aria-label="Macro News"><span>Macro News</span></button></h2></div>
         </section>
-        <section class="indicator-navigation" aria-labelledby="indicator-heading">
-          <div class="nav-section-heading"><h2 id="indicator-heading"><button type="button" class="nav-section-toggle" data-nav-toggle="indicators" aria-label="Macro Factors" aria-expanded="true" aria-controls="indicator-nav"><span>Macro Factors</span><span class="nav-heading-meta"><span class="nav-chevron" data-icon="chevron-right"></span></span></button></h2></div>
-          <nav id="indicator-nav" aria-label="Macro Factors 列表">
-            <button type="button" class="nav-item research-nav-item" data-research-section="macro-factors" data-research-subsection="WTI"><span>WTI · 库存与炼厂投入</span></button>
-            <button type="button" class="nav-item research-nav-item" data-research-section="macro-factors" data-research-subsection="SC"><span>SC · 仓单与炼厂需求</span></button>
-            <button type="button" class="nav-item research-nav-item" data-research-section="macro-factors" data-research-subsection="Brent"><span>Brent · 出口、库存与月差</span></button>
-
-            <button type="button" class="nav-item" data-indicator="dxy"><span>G1 美元指数</span><span class="nav-count">DXY</span></button>
-            <button type="button" class="nav-item" data-indicator="us10y_real"><span>G2 美国 10 年 TIPS 实际收益率</span><span class="nav-count">%</span></button>
-            <button type="button" class="nav-item" data-indicator="us10y"><span>G2 美国 10 年 TIPS 名义收益率</span><span class="nav-count">%</span></button>
-            <button type="button" class="nav-item" data-indicator="acm_tp10"><span>G3 美国 10 年 ACM 期限溢价</span><span class="nav-count">%</span></button>
-            <button type="button" class="nav-item" data-indicator="us30y"><span>G3 美国 30 年国债收益率</span><span class="nav-count">%</span></button>
-            <button type="button" class="nav-item" data-indicator="breakeven10y"><span>G4 美国 10 年盈亏平衡通胀率</span><span class="nav-count">%</span></button>
-            <button type="button" class="nav-item" data-indicator="gpr"><span>G5 地缘政治风险指数</span><span class="nav-count">GPR</span></button>
-            <button type="button" class="nav-item" data-indicator="ofr_fsi"><span>G6 OFR 金融压力指数</span><span class="nav-count">OFR</span></button>
-            <button type="button" class="nav-item" data-indicator="vix"><span>G6 VIX 波动率指数</span><span class="nav-count">VIX</span></button>
-            <button type="button" class="nav-item" data-indicator="sofr_iorb"><span>G7 美元流动性</span><span class="nav-count">bp</span></button>
-            <button type="button" class="nav-item" data-indicator="g8"><span>G8 人民币</span><span class="nav-count">G8</span></button>
-            <button type="button" class="nav-item" data-indicator="gvz"><span>G9 黄金波动率</span><span class="nav-count">GVZ</span></button>
-            <button type="button" class="nav-item" data-indicator="spdr"><span>B1 SPDR 黄金持仓</span><span class="nav-count">吨</span></button>
-            <button type="button" class="nav-item" data-indicator="cftc_gold_net"><span>B2 CFTC 黄金非商业净多头</span><span class="nav-count">张</span></button>
-            <button type="button" class="nav-item" data-indicator="comex_gold_stock"><span>B3 COMEX 黄金库存</span><span class="nav-count">吨</span></button>
-            <button type="button" class="nav-item" data-indicator="shfe_au_warrant"><span>B3 上期所黄金仓单</span><span class="nav-count">吨</span></button>
-            <button type="button" class="nav-item" data-indicator="comex_basis"><span>B4 黄金期现升水</span><span class="nav-count">价差</span></button>
-            <button type="button" class="nav-item" data-indicator="cn_gold_reserves"><span>B5 中国央行黄金储备</span><span class="nav-count">月</span></button>
-            <button type="button" class="nav-item" data-indicator="fed_cycle"><span>B6 美联储周期</span><span class="nav-count">FOMC</span></button>
-            <button type="button" class="nav-item" data-indicator="fed_total_assets"><span>B7 美联储总资产</span><span class="nav-count">周</span></button>
-            <button type="button" class="nav-item" data-indicator="us_epu"><span>B8 美国经济政策不确定性</span><span class="nav-count">月</span></button>
-            <button type="button" class="nav-item" data-indicator="cn_house_yoy"><span>R6 70城新建商品住宅价格同比</span><span class="nav-count">月</span></button>
-            <button type="button" class="nav-item" data-indicator="usd_reserve_share"><span>R1 美元外储占比（COFER）</span><span class="nav-count">季</span></button>
-            <button type="button" class="nav-item" data-indicator="gold_reserve_share"><span>R2 全球央行黄金储备占比</span><span class="nav-count">季</span></button>
-            <button type="button" class="nav-item" data-indicator="marshall_k"><span>R3 马歇尔 K 值</span><span class="nav-count">季</span></button>
-            <button type="button" class="nav-item" data-indicator="gold_physical_ratio"><span>R4 全球黄金实物供需比</span><span class="nav-count">季</span></button>
-            <button type="button" class="nav-item" data-indicator="gold_ratios"><span>R5 黄金避险比价</span><span class="nav-count">比价</span></button>
-            <button type="button" class="nav-item" data-indicator="economic_calendar"><span>美国事件日历</span><span class="nav-count">日程</span></button>
-          </nav>
+        <section class="research-navigation macro-factors-navigation" aria-labelledby="indicator-heading">
+          <div class="nav-section-heading"><h2 id="indicator-heading"><button type="button" class="nav-section-toggle research-nav-item" data-research-section="macro-factors" aria-label="Macro Factors"><span>Macro Factors</span></button></h2></div>
         </section>
         <section class="news-navigation" aria-labelledby="global-news-heading">
           <div class="nav-section-heading"><h2 id="global-news-heading"><button type="button" class="nav-section-toggle" data-nav-toggle="news" aria-label="Local News" aria-expanded="true" aria-controls="category-nav"><span>Local News</span><span class="nav-heading-meta"><span class="nav-count" id="all-count">—</span><span class="nav-chevron" data-icon="chevron-right"></span></span></button></h2></div>

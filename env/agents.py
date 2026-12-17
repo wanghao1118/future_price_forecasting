@@ -13,7 +13,7 @@ V7_WORKFLOW_VERSION = 'v7-question-generation-trading-direction-evaluation-memor
 
 
 from importlib import import_module
-from .registry import module, normalize_environment_id
+from .registry import ENV_IDS, LEGACY_ENV_IDS, normalize_environment_id
 
 
 def _agents(environment_id):
@@ -21,7 +21,8 @@ def _agents(environment_id):
 
 
 def workflow_version(environment_id):
-    if environment_id not in ('env-v1','env-v2','env-v3','env-v4','env-v5','env-v6','env-v7'):
+    environment_id = LEGACY_ENV_IDS.get(environment_id, environment_id)
+    if environment_id not in ENV_IDS:
         return WORKFLOW_VERSION
     return import_module(_agents(environment_id) + '.contract').workflow_version(environment_id)
 
@@ -40,6 +41,9 @@ class EvaluationAgent:
 
     def trading_context(self, question, history=()):
         return self._agent.trading_context(question, history)
+
+    def evaluate_search(self, question, trace, directory, bundle, *, record=None, caller=None):
+        return self._agent.evaluate_search(question, trace, directory, bundle, record=record, caller=caller)
 
 
 class QuestionGenerationAgent:

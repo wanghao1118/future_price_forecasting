@@ -1,6 +1,6 @@
 """Auditable, cached macro series; credentials remain inside the host client."""
 
-from front_end.paths import MACRO_FACTORS_ROOT
+from front_end.paths import MACRO_SOURCES_ROOT
 
 import copy
 from datetime import date, datetime, timedelta, timezone
@@ -228,7 +228,7 @@ def normalize(response, fetched_at):
 
 class MacroData:
     def __init__(self, cache_dir=None, ttl_seconds=900):
-        self.cache_dir = Path(cache_dir) if cache_dir else MACRO_FACTORS_ROOT / 'indicators'
+        self.cache_dir = Path(cache_dir) if cache_dir else MACRO_SOURCES_ROOT / 'indicators'
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.ttl_seconds = ttl_seconds
         self._locks = {identifier: threading.Lock() for identifier in SPECS}

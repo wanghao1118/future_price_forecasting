@@ -3595,12 +3595,12 @@
     "family": "SC",
     "unit": "percent",
     "frequency": "weekly",
-    "scope": "Fixed named Juyuan major-refinery series. Underlying sample methodology and changes are not independently verified.",
+    "scope": "Use the same Juyuan weekly major-refinery crude distillation utilization series throughout. Series identity satisfies SC-2. A refinery roster is not required.",
     "coverage": "available",
     "requirement_tags": [
       "SC-2"
     ],
-    "requirement_relation": "sample_unverified",
+    "requirement_relation": "exact",
     "name": "China major refinery crude distillation utilization",
     "domain": "petroleum",
     "handler": "mcp.macro_factors_search.factors.petroleum.search_sc_refinery_major",

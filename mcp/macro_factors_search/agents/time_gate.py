@@ -3,10 +3,12 @@ from pathlib import Path
 
 from front_end.indicator_archive import canonical, digest, write_json
 
-MODEL = 'gpt-6.1-sol'
+from env.runtime import flash1017
+
+MODEL = flash1017.review_model()
 AGENT_ID = 'macro-factors-time-gate-agent'
-VERSION = 'indicator-time-gate-v1'
-REASONS = {'snapshot_before_cutoff', 'availability_not_before_cutoff', 'incomplete_observation',
+VERSION = 'factor-publication-inclusive-time-gate-v3'
+REASONS = {'publication_not_after_cutoff', 'publication_after_cutoff', 'incomplete_observation',
            'unverifiable_dependency', 'conflicting_time_evidence', 'unknown'}
 
 SYSTEM = (Path(__file__).resolve().parents[1] / "prompts" / 'time-gate.md').read_text(encoding="utf-8")
@@ -38,7 +40,7 @@ def audit(request, candidates, directory, caller=None):
                         or not isinstance(item['row_id'], str) or item['row_id'] not in expected
                         or item['row_id'] in seen or type(item['safe']) is not bool
                         or item['reason'] not in REASONS
-                        or item['safe'] != (item['reason'] == 'snapshot_before_cutoff')):
+                        or item['safe'] != (item['reason'] == 'publication_not_after_cutoff')):
                     raise ValueError('invalid_agent_decision')
                 seen.add(item['row_id'])
             if seen != expected:
@@ -58,7 +60,7 @@ def audit(request, candidates, directory, caller=None):
 
 
 def validate_interval(request, calendar=False):
-    """Host checks run before retrieval; callers cannot widen the as-of boundary."""
+    """Host fixes the publication boundary; callers cannot widen it."""
     from datetime import date
     from front_end.indicator_archive import timestamp, utc_now
     start=date.fromisoformat(request['start_date']);end=date.fromisoformat(request['end_date'])
@@ -74,12 +76,20 @@ def petroleum_temporal_reason(row, request):
     from front_end.indicator_archive import timestamp
     try:
         cutoff=timestamp(request['cutoff_utc'])
-        for key in ('available_at','first_observed_at','version_captured_at'):
-            if timestamp(row[key])>=cutoff:return 'availability_not_before_cutoff'
+        publication_reason=publication_temporal_reason(row,request)
+        if publication_reason:return publication_reason
         if row.get('provisional') or row['period_end']>cutoff.date().isoformat():return 'incomplete_observation'
-        published=row.get('publisher_reported_at')
-        if published and timestamp(published)>=cutoff:return 'availability_not_before_cutoff'
-        if row.get('source_publish_date') and row['source_publish_date']<row['period_end']:return 'conflicting_time_evidence'
-        if not row.get('source_capture') or not row.get('source_version_sha256'):return 'unverifiable_dependency'
+        if not row.get('source_version_sha256'):return 'unverifiable_dependency'
     except (ValueError,TypeError,KeyError):return 'unknown'
+    return None
+
+
+def publication_temporal_reason(row, request):
+    """The adopted publication clock is the only availability boundary."""
+    from front_end.indicator_archive import timestamp
+    try:
+        if timestamp(row['published_at']) > timestamp(request['cutoff_utc']):
+            return 'publication_after_cutoff'
+    except (KeyError,TypeError,ValueError):
+        return 'unknown_publication_time'
     return None

@@ -4,7 +4,7 @@ Each market lists its own instruments. Market navigation never changes an
 instrument's actual exchange or family.
 """
 
-from front_end.paths import MACRO_FACTORS_ROOT
+from front_end.paths import MACRO_SOURCES_ROOT
 
 from concurrent.futures import ThreadPoolExecutor
 import copy
@@ -34,7 +34,7 @@ def contract_spec(family):
 
 class MainMarketData:
     def __init__(self, cache_dir=None, ttl_seconds=600):
-        self.cache_dir = Path(cache_dir) if cache_dir else MACRO_FACTORS_ROOT / 'market'
+        self.cache_dir = Path(cache_dir) if cache_dir else MACRO_SOURCES_ROOT / 'market'
         self.continuous_market = ContinuousMarketData(self.cache_dir.parent / 'continuous-market', ttl_seconds)
 
     def catalog(self):

@@ -16,3 +16,5 @@
 返回：`status`、`articles`、`returned_count`、`request`、`time_gate`、`pagination`。每篇新闻保留全文与来源时间证据，先经过确定性时间检查，再经过独立 Agent 的完整正文时间／答案泄漏审核。失败关闭，不释放未审核新闻。
 
 工作台测试请求 `POST /api/trading-return/mcp-test`，额外加 `"server":"macro-news-search"`。只读新闻列表为 `GET /api/macro-news/library`，站内正文为 `GET /api/macro-news/article?id=<article_id>`。
+
+2026-12-10：仅按 `published_at` 不晚于（包含相等）查询终点及原题截止过滤；返回值、审核输入和新审计记录删除所有抓取时间字段。UTC+8 发布时间及推定标记随正文返回。

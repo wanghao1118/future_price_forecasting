@@ -1,0 +1,43 @@
+{
+  "environment_id": "env-v9",
+  "name": "Env v9",
+  "kind": "trading",
+  "implementation": "env.env_v9.service",
+  "configuration": "environment.json",
+  "agents": [
+    {
+      "id": "question-generation-agent",
+      "file": "agents/question_generation.py"
+    },
+    {
+      "id": "evaluation-agent",
+      "file": "agents/evaluation.py"
+    },
+    {
+      "id": "memory-leakage-agent",
+      "file": "agents/memory_leakage.py"
+    },
+    {
+      "id": "data-eval-agent",
+      "file": "agents/data_eval.py"
+    }
+  ],
+  "scoring_implementation": "settlement.py + next_day.py + search_scoring.py + agents/data_eval.py",
+  "workflow_version": "v9-trading-direction-search-rubric-memory-leakage-data-eval-v1",
+  "prompt_files": [
+    "prompts/evaluation.md",
+    "prompts/injection.md",
+    "prompts/memory-leakage.md",
+    "prompts/news-data-grounding.md",
+    "prompts/next-day-direction.md",
+    "prompts/non-indicator-information.md",
+    "prompts/question-generation.md",
+    "prompts/search-evaluation.md",
+    "prompts/data-eval.md"
+  ],
+  "ownership": "Independent environment specification, Agent classes, prompts and calculation code.",
+  "result_storage": "results/evaluations",
+  "historical_payloads_modified": false,
+  "rubric_catalog": "../env_v8/search_rubrics/manifest.json",
+  "inherits_behavior": "Env v8 trading, direction, question generation, memory leakage, retrieval time gates and search rubric grading"
+}

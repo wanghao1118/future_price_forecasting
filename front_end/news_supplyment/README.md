@@ -1,6 +1,6 @@
 # 原油数据采集适配器
 
-2026-12-07 目录已整理：本目录保留采集代码和来源配置；数值数据实际位于 `data_lake/macro_factors/oil/`，事件与公告实际位于 `data_lake/macro_news/`，历史报告归入 `results/source-reports/`。采集器直接读写真实目录，详情见仓库根 README。前端数值按桌面 25 条需求分组并显示编号标签，不改写原始捕获和冻结实验。以下为原采集说明与历史进度。
+2026-12-07 目录已整理：本目录保留采集代码和来源配置；独立因子数据实际位于 `data_lake/macro_factors/<factor_id>/`，共用原始采集凭据位于 `data_lake/macro_factors/_metadata/source_archives/oil/`，事件与公告统一存放于 `data_lake/macro_news/sources/data/`，本地正文位于 `data_lake/macro_news/articles/`，采集运行状态使用现用运维目录。采集器直接读写真实目录，详情见仓库根 README。前端数值按桌面 25 条需求分组并显示编号标签，不改写原始捕获和冻结实验。以下为原采集说明与历史进度。
 
 # news_supplyment：独立期货补充数据
 
@@ -76,7 +76,7 @@ python3 -m front_end.news_supplyment.collect --force
 
 ```sh
 cd /Users/jasson/Documents/ChatGPT/futures_price_forecasting
-nohup python3 -u -m front_end.news_supplyment.collect --watch >> data_lake/macro_factors/oil/_state/collector.log 2>> data_lake/macro_factors/oil/_state/collector.error.log < /dev/null &
+nohup python3 -u -m front_end.news_supplyment.collect --watch > /dev/null 2>&1 < /dev/null &
 ```
 
 文件锁阻止重复实例。运行中若需停机，从 `_state/worker.json` 或 `_state/collector.lock` 取得 PID，先核对进程命令，再发送 SIGTERM。`worker.json` 是启动记录；判断存活还需检查 PID 和锁，不能单凭该文件认定在线。

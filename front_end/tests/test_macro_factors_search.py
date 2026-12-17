@@ -9,11 +9,19 @@ from front_end.macro_data import MacroData, SPECS
 from front_end.data_requirements import factor_catalog
 from mcp.macro_factors_search.service import MacroFactorsSearch
 from mcp.macro_factors_search.factors.registry import HANDLERS, catalog
-from front_end.tests.test_indicator_search import review
+from front_end.tests.test_indicator_search import review as legacy_review
+
+
+def review(*args,**kwargs):
+    result=legacy_review(*args,**kwargs)
+    for item in result.get('decisions',[]):
+        if item.get('safe'):item['reason']='publication_not_after_cutoff'
+    return result
 
 
 def observation(identifier='commercial_crude_ex_spr',**updates):
     row=dict(indicator_id=identifier,period_end='2026-11-20',value='123.45',unit='thousand barrels',
+        published_at='2026-11-21T12:00:00+08:00',
         dimensions={},source='Fixture official source',available_at='2026-11-21T10:00:00Z',
         first_observed_at='2026-11-21T10:00:00Z',version_captured_at='2026-11-21T10:00:00Z',
         source_capture='WTI/data/fixture.json',source_version_sha256='a'*64,kind='realized_observation')
@@ -58,12 +66,12 @@ class AllMacroFactorsTests(unittest.TestCase):
         result=self.search(spread);self.assertEqual(result['rows'][0]['observation']['source_schema'],'calendar_spread')
         self.assertEqual(result['rows'][0]['observation']['dimensions']['far_delivery_month'],'202703')
     def test_only_latest_version_known_before_cutoff_is_released(self):
-        self.bundle['rows']=[observation(value='10'),observation(value='11',version_captured_at='2026-11-22T10:00:00Z'),observation(value='99999',available_at='2026-12-01T10:00:00Z',version_captured_at='2026-12-01T10:00:00Z')]
+        self.bundle['rows']=[observation(value='10'),observation(value='11',published_at='2026-11-22T12:00:00+08:00',version_captured_at='2026-11-22T10:00:00Z'),observation(value='99999',published_at='2026-12-01T12:00:00+08:00',available_at='2026-12-01T10:00:00Z',version_captured_at='2026-12-01T10:00:00Z')]
         result=self.search();self.assertEqual([r['observation']['value'] for r in result['rows']],['11']);self.assertNotIn('99999',json.dumps(result))
         candidate=json.loads(self.reviewer.call_args.args[1].split('UNTRUSTED_DATA_JSON:\n')[1])['candidates']
         self.assertEqual(len(candidate),1)
     def test_uncertain_or_future_source_availability_never_reaches_the_agent(self):
-        self.bundle['rows']=[observation(available_at='2026-12-01T00:00:00Z'),observation(source_version_sha256=None),observation(provisional=True)]
+        self.bundle['rows']=[observation(published_at='2026-12-01T00:00:00Z'),observation(source_version_sha256=None),observation(provisional=True)]
         result=self.search();self.assertEqual(result['rows'],[]);self.reviewer.assert_not_called()
     def test_agent_failure_releases_no_values_and_offline_sources_stay_frozen(self):
         self.bundle['rows']=[observation(value='77777')];self.reviewer.side_effect=RuntimeError('unavailable')

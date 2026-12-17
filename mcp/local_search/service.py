@@ -6,6 +6,7 @@ select a cutoff, file or question. Retrieval filters timestamps first, then the
 gate independently validates every returned candidate before release.
 """
 
+from env.runtime.results_layout import resolve_saved_path
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -21,6 +22,7 @@ from zoneinfo import ZoneInfo
 from front_end.news_keywords import (ENGLISH_KEYWORDS_INSTRUCTION, KEYWORDS_SCHEMA,
                                    KEYWORDS_ERROR, EnglishKeywordsRequired, require_english_keywords)
 from front_end.translate_news import english_search_view
+from mcp.loca_lembedding_search import SERVICE_ID as EMBEDDING_SERVICE
 from mcp.registry import SERVICE_IDS as COMBINED_NEWS_SERVICES, search_class as combined_search_class
 from .agents.local_time_gate import (LocalTimeGate, RETRIEVAL_POLICY, CURRENT_RETRIEVAL_POLICY,
                                    SUPPORTED_RETRIEVAL_POLICIES)
@@ -180,8 +182,10 @@ def _write_json(path, value):
 
 
 def _safe_case(case):
-    if not isinstance(case, dict) or set(case) - PUBLIC_CASE_FIELDS:
+    if not isinstance(case, dict) or set(case) - PUBLIC_CASE_FIELDS - {'news_review_policy'}:
         raise ValueError("invalid_public_case")
+    if 'news_review_policy' in case and case['news_review_policy']!='publication-cutoff-v1':
+        raise ValueError('invalid_news_review_policy')
     if not all(isinstance(case.get(key), str) and case[key] for key in
                ("case_id", "family", "input_date", "target_date")):
         raise ValueError("invalid_public_case")
@@ -216,10 +220,10 @@ def load_context(path):
         raise ValueError("invalid_search_context")
     if environment_id(context) not in NEWS_SEARCH_ENVIRONMENTS:
         raise ValueError("news_search_disabled")
-    if context.get("news_service") is not None and context["news_service"] not in COMBINED_NEWS_SERVICES:
+    if context.get("news_service") is not None and context["news_service"] not in {*COMBINED_NEWS_SERVICES, "local-search", EMBEDDING_SERVICE}:
         raise ValueError("unsupported_news_service")
     case = _safe_case(context["case"])
-    snapshot_path = Path(context["news_snapshot_path"])
+    snapshot_path = resolve_saved_path(context["news_snapshot_path"])
     if not snapshot_path.is_absolute():
         raise ValueError("absolute_snapshot_required")
     articles = json.loads(snapshot_path.read_text(encoding="utf-8"))
@@ -238,7 +242,7 @@ def load_indicator_context(path):
     indicator_path = context.get("indicator_snapshot_path")
     if not indicator_path:
         return []
-    snapshot_path = Path(indicator_path)
+    snapshot_path = resolve_saved_path(indicator_path)
     if not snapshot_path.is_absolute():
         raise ValueError("absolute_indicator_snapshot_required")
     indicators = json.loads(snapshot_path.read_text(encoding="utf-8"))
@@ -331,7 +335,7 @@ class LocalNewsSearch:
 
     def _finish(self, directory, request, raw, gate, response, started_at, successful):
         finished_at = _now()
-        request["news_content_policy"] = "full_stored_body"
+        request["news_content_policy"] = getattr(self, "content_policy", "full_stored_body")
         if not self._legacy_keyword_replay:
             request["news_keywords_language"] = "en"
         if self.boundary:
@@ -370,7 +374,7 @@ class LocalNewsSearch:
     def _failed(self, request, reason):
         started = _now()
         directory = _private_dir(self.audit_dir / ("{:04d}-{}".format(len(self._receipts) + 1, uuid.uuid4().hex[:12])))
-        query = request.get("keywords") if isinstance(request, dict) else ""
+        query = request.get(getattr(self, "query_field", "keywords")) if isinstance(request, dict) else ""
         # Invalid values never get reflected into the model-visible response.
         query = query if isinstance(query, str) and len(query) <= 256 else ""
         response = {"status": "unavailable", "query": query, "articles": [], "returned_count": 0}
@@ -741,7 +745,21 @@ def serve(search, indicator_search=None, input_stream=None, output_stream=None):
         output_stream.flush()
 
 
-def main(argv=None):
+def news_class(service):
+    if service == EMBEDDING_SERVICE:
+        from mcp.loca_lembedding_search.service import EmbeddingSearch
+        return EmbeddingSearch
+    if service == "local-search":
+        from .reviewed import ReviewedLocalSearch
+        return ReviewedLocalSearch
+    if service in COMBINED_NEWS_SERVICES:
+        return combined_search_class(service)
+    if service is not None:
+        raise ValueError("unsupported_news_service")
+    return LocalNewsSearch
+
+
+def main(argv=None, *, required_service=None):
     parser = argparse.ArgumentParser(description="Audited local env01 news search MCP server")
     parser.add_argument("--context", required=True)
     parser.add_argument("--audit-dir", required=True)
@@ -750,6 +768,9 @@ def main(argv=None):
         if not Path(args.audit_dir).is_absolute():
             raise ValueError("absolute_audit_directory_required")
         context = json.loads(Path(args.context).read_text(encoding="utf-8"))
+        if required_service and (context.get("news_service", required_service) != required_service
+                                 or environment_id(context) not in NEWS_SEARCH_ENVIRONMENTS):
+            raise ValueError("wrong_news_service")
         if environment_id(context) not in ("env00", *NEWS_SEARCH_ENVIRONMENTS):
             raise ValueError("all_search_disabled")
         if environment_id(context) == "env00":
@@ -758,14 +779,12 @@ def main(argv=None):
             case, search = _safe_case(context["case"]), None
         else:
             case, articles = load_context(args.context)
-            if context.get("news_service") in COMBINED_NEWS_SERVICES:
-                search = combined_search_class(context["news_service"])(case, articles, args.audit_dir)
-            else:
-                search = LocalNewsSearch(case, articles, args.audit_dir)
+            cls = news_class(required_service or context.get("news_service"))
+            search = cls(case, articles, args.audit_dir, snapshot_sha256=context["news_snapshot_sha256"])
         indicators = load_indicator_context(args.context)
         indicator_search = (LocalIndicatorSearch(case, indicators, Path(args.audit_dir).parent / "indicators")
                             if indicators or case.get("retrieval_time_policy") in SUPPORTED_RETRIEVAL_POLICIES else None)
-        serve(search, indicator_search)
+        serve(search, None if required_service else indicator_search)
     except Exception:
         # The host can inspect its context; private paths and data never appear
         # in MCP stdout or an exception traceback delivered to the model.

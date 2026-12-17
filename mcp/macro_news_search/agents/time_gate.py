@@ -5,8 +5,8 @@ from front_end.indicator_archive import canonical, digest, write_json
 
 MODEL = 'gpt-6.1-sol'
 AGENT_ID = 'macro-news-time-gate-agent'
-VERSION = 'macro-news-article-time-gate-v2'
-REASONS = {'pre_cutoff_non_leaking','future_information','answer_leakage','conflicting_time_evidence','unverifiable_time','unknown'}
+VERSION = 'macro-news-publication-inclusive-time-gate-v4'
+REASONS = {'published_by_cutoff_non_leaking','future_information','answer_leakage','conflicting_time_evidence','unverifiable_time','unknown'}
 
 SYSTEM = (Path(__file__).resolve().parents[1] / "prompts" / 'time-gate.md').read_text(encoding="utf-8")
 
@@ -37,7 +37,7 @@ def audit(request, candidates, directory, caller=None):
                         or not isinstance(item['row_id'], str) or item['row_id'] not in expected
                         or item['row_id'] in seen or type(item['safe']) is not bool
                         or item['reason'] not in REASONS
-                        or item['safe'] != (item['reason'] == 'pre_cutoff_non_leaking')):
+                        or item['safe'] != (item['reason'] == 'published_by_cutoff_non_leaking')):
                     raise ValueError('invalid_agent_decision')
                 seen.add(item['row_id'])
             if seen != expected:

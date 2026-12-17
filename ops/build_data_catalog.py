@@ -22,7 +22,7 @@ class Tables(HTMLParser):
 
 
 def main():
-    target=ROOT/'data_lake/macro_factors/requirements';target.mkdir(parents=True,exist_ok=True)
+    target=ROOT/'data_lake/macro_factors/_metadata/requirements';target.mkdir(parents=True,exist_ok=True)
     records=[];sources=[]
     for family,total in [('WTI',8),('SC',9),('Brent',8)]:
         source=Path.home()/'Desktop/数据需求清单'/f'{family}策略v1.0_数据需求清单.html'

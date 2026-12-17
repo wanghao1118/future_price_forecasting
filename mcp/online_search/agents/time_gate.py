@@ -1,6 +1,6 @@
 """This MCP's semantic Time Gate Agent."""
 
-from front_end.paths import RESULTS_ROOT
+from front_end.paths import OPS_RUNTIME_ROOT
 from datetime import timezone
 import json
 from pathlib import Path
@@ -64,7 +64,7 @@ def _apply_aihub_time_gate(question, cutoff, articles, *, audit_dir=None):
             "prefilter_rejected": prefilter_rejected, "rejected_details": rejected_rows[:8],
         }
     try:
-        return review_with_retry(review, audit_dir or RESULTS_ROOT / 'trading-return' / "reviews" / uuid.uuid4().hex)
+        return review_with_retry(review, audit_dir or OPS_RUNTIME_ROOT / 'trading-return' / "reviews" / uuid.uuid4().hex)
     except SearchReviewFailed as error:
         return [], {"model": DEFAULT_MODEL, "status": "failed", "fatal": True, "error": failure_details(), "checked": len(articles),
                     "accepted": 0, "rejected": len(articles), "prefilter_rejected": prefilter_rejected,

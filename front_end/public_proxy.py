@@ -19,7 +19,7 @@ STATIC_PATHS = {
     "/benchmark.js", "/news-factor.js", "/source-maintenance.js", "/source-coverage.js",
     "/source-archive-coverage.js", "/source-coverage.html", "/source-archive-coverage.html",
     "/trading-return.js", "/trading-rules-v0.2.html", "/macro-indicators.js", "/macro-news.js",
-    "/source-feasibility.json", "/source-feasibility.csv",
+    "/source-feasibility.json", "/source-feasibility.csv", "/mcp-extensions.json",
 }
 OIL_PREFIX = "/oil/"
 FUTUREX_PREFIX = "/futurex/"
@@ -46,7 +46,7 @@ API_PATHS = {
     "/api/indicators/fed_cycle", "/api/indicators/fed_total_assets", "/api/indicators/gold_ratios",
     "/api/indicators/economic_calendar",
     "/api/macro-news/catalog", "/api/macro-news/series",
-    "/api/macro-factors/catalog", "/api/macro-news/documents", "/api/macro-news/article", "/api/macro-news/library", "/api/data-requirements",
+    "/api/macro-factors/catalog", "/api/macro-factors/series", "/api/macro-news/documents", "/api/macro-news/article", "/api/macro-news/library", "/api/data-requirements",
 }
 API_PATTERNS = (
     re.compile(r"/api/market/(?:wti|brent|sc|au)-\d{6}(?:/indicators)?"),

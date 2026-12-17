@@ -58,6 +58,7 @@ class BMKTemplatesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = ExperimentStore.__new__(ExperimentStore)
             store.root = Path(directory)
+            store.named_results = False
             (store.root / 'exp-fixture').mkdir()
             (store.root / 'exp-fixture' / 'strategy.md').write_text('只使用已知信息。')
             prompt = store._live_prompt({'id': 'exp-fixture', 'models': ['fixture'], 'mcp': [], 'environment': ENV_V2}, sample())

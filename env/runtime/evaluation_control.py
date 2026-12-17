@@ -1,7 +1,32 @@
 """Persistent user-requested pause of evaluation execution and dispatch."""
 
 import json
+import re
 from pathlib import Path
+
+
+def has_recent_case_activity(run_path, cutoff):
+    """Include nested retrieval, grading and audit work in the current attempt."""
+    for progress_path in (Path(run_path) / 'cases').glob('*/progress.json'):
+        try:
+            if progress_path.stat().st_mtime >= cutoff:
+                return True
+            attempt = json.loads(progress_path.read_text()).get('attempt')
+            if not isinstance(attempt, str) or not re.fullmatch(r'attempt-[a-f0-9]{10}', attempt):
+                continue
+            # Older attempts can still have visible trace files; only the
+            # attempt bound by progress.json can prove current activity.
+            for file in (progress_path.parent / attempt).rglob('*'):
+                try:
+                    if file.is_file() and file.stat().st_mtime >= cutoff:
+                        return True
+                except OSError:
+                    # Atomic writers rename/remove temporary files while the
+                    # watchdog walks; keep checking the stable audit files.
+                    continue
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
 
 
 def evaluations_paused(root):

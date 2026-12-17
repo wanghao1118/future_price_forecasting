@@ -5,7 +5,7 @@ domestic dominant series are unadjusted vendor series. Foreign Sina CL/OIL
 are CFDs and are never used here.
 """
 
-from front_end.paths import MACRO_FACTORS_ROOT
+from front_end.paths import MACRO_SOURCES_ROOT
 
 import copy
 from datetime import datetime, time, timedelta, timezone
@@ -178,7 +178,7 @@ def mark_complete(bars, family, fetched_at):
 
 class ContinuousMarketData:
     def __init__(self, cache_dir=None, ttl_seconds=600):
-        self.cache_dir = Path(cache_dir) if cache_dir is not None else MACRO_FACTORS_ROOT / 'continuous-market'
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else MACRO_SOURCES_ROOT / 'continuous-market'
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.ttl_seconds = max(0, ttl_seconds)
         self._locks = {family: threading.Lock() for family in SPECS}

@@ -4,7 +4,7 @@ Sina serves INE and SHFE contracts. Farmbucks serves NYMEX WTI and Brent contrac
 The cache retains the exact upstream response alongside normalized OHLCV.
 """
 
-from front_end.paths import MACRO_FACTORS_ROOT
+from front_end.paths import MACRO_SOURCES_ROOT
 
 import copy
 import json
@@ -215,7 +215,7 @@ def aggregate_bars(bars, period):
 
 class MarketData:
     def __init__(self, cache_dir=None, ttl_seconds=600):
-        self.cache_dir = Path(cache_dir) if cache_dir is not None else MACRO_FACTORS_ROOT / 'market'
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else MACRO_SOURCES_ROOT / 'market'
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.ttl_seconds = max(0, ttl_seconds)
         self._lock = threading.Lock()
